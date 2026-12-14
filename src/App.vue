@@ -235,7 +235,7 @@ async function connect(choose=false) {
     section.value = 'all'
     lyrics.value = drawer.value = false
     if (info.unavailable?.length) notify('快捷键被占用 '+info.unavailable.join('、'))
-    restore('mygo://localhost',info.folder,library.value,info.session)
+    restore(location.protocol+'//'+location.host,info.folder,library.value,info.session)
     startupError.value = ''
     filter.value = keyword.value = searchError.value = ''
     results.value = []

@@ -1,0 +1,140 @@
+name: Desktop CI and release
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Windows-x64
+            runner: windows-2025
+            arch: amd64
+          - platform: macOS-x86_64
+            runner: macos-15-intel
+            arch: amd64
+          - platform: macOS-arm64
+            runner: macos-15
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env:
+      CGO_ENABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Set application version
+        shell: python
+        run: |
+          import os, pathlib, plistlib, re
+          path = pathlib.Path('assets/Info.plist')
+          info = plistlib.loads(path.read_bytes())
+          version = info['CFBundleShortVersionString']
+          if os.environ['GITHUB_REF_TYPE'] == 'tag':
+              tag = os.environ['GITHUB_REF_NAME']
+              if not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', tag):
+                  raise ValueError('Expected a stable tag vMAJOR.MINOR.PATCH')
+              version = tag[1:]
+              info['CFBundleShortVersionString'] = version
+              info['CFBundleVersion'] = str(10 + int(os.environ['GITHUB_RUN_NUMBER']))
+              path.write_bytes(plistlib.dumps(info, sort_keys=False))
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as env:
+              print('VITE_VERSION=' + version, file=env)
+      - name: Test and type-check
+        shell: bash
+        run: |
+          test "$(go env GOARCH)" = "${{ matrix.arch }}"
+          python -m pip install -r requirements.txt
+          python -m unittest
+          npm ci
+          npm run build
+          go vet ./...
+          go test -count=1 ./...
+      - name: Build Windows and check PE metadata
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/windows.ps1
+      - name: Build, verify and archive macOS app
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          bash scripts/desktop.sh
+          cd "build/v$VITE_VERSION"
+          lipo -verify_arch "${{ matrix.platform == 'macOS-arm64' && 'arm64' || 'x86_64' }}" 声屿.app/Contents/MacOS/shengyu
+          ditto -c -k --keepParent --norsrc 声屿.app "Shengyu-v$VITE_VERSION-${{ matrix.platform }}.zip"
+      - name: Verify ZIP and record SHA-256
+        shell: python
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          from hashlib import sha256
+          from pathlib import Path
+          import os, zipfile
+          version = os.environ['VITE_VERSION']
+          platform = os.environ['PLATFORM']
+          path = Path(f'build/v{version}/Shengyu-v{version}-{platform}.zip')
+          name = 'Shengyu.exe' if platform == 'Windows-x64' else '声屿.app/Contents/MacOS/shengyu'
+          with zipfile.ZipFile(path, metadata_encoding='utf-8') as archive:
+              if archive.testzip() or archive.getinfo(name).file_size == 0:
+                  raise ValueError('Invalid archive')
+          digest = sha256(path.read_bytes()).hexdigest()
+          path.with_suffix('.sha256').write_text(f'{digest}  {path.name}\n', encoding='ascii', newline='\n')
+          print(path.name, digest)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.platform }}
+          if-no-files-found: error
+          path: |
+            build/v${{ env.VITE_VERSION }}/*.zip
+            build/v${{ env.VITE_VERSION }}/*.sha256
+
+  release:
+    if: github.ref_type == 'tag' && github.event_name == 'push'
+    needs: desktop
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: packages
+      - name: Publish verified packages
+        working-directory: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for platform in Windows-x64 macOS-arm64 macOS-x86_64; do
+            cat "Shengyu-$GITHUB_REF_NAME-$platform.sha256" >> SHA256SUMS.txt
+          done
+          sha256sum -c SHA256SUMS.txt
+          cat > notes.md <<'NOTES'
+          请选择与你的电脑匹配的压缩包，升级前先退出旧版本。
+          - Windows x64 需要 WebView2 Runtime，解压后运行 Shengyu.exe，未进行代码签名。
+          - macOS 14 及以上，Apple Silicon 选择 arm64，Intel 选择 x86_64。应用使用临时签名，未经 Apple 公证。
+          - SHA256SUMS.txt 提供三个压缩包的 SHA-256 校验值。
+          NOTES
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "声屿 $GITHUB_REF_NAME" \
+            --notes-file notes.md --generate-notes *.zip SHA256SUMS.txt

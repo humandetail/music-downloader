@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {themes,type Theme} from './preferences'
 import Icon from './Icon.vue'
+const version=import.meta.env.VITE_VERSION || '1.0.1'
 const theme=defineModel<Theme>('theme',{required:true})
 const compact=defineModel<boolean>('compact',{required:true})
 const artwork=defineModel<boolean>('artwork',{required:true})
@@ -26,7 +27,7 @@ const emit=defineEmits<{close:[];directories:[];sound:[]}>()
       <label>音源<select v-model="source"><option v-for="(label,key) in sources" :value="key">{{label}}</option></select></label>
       <label>下载音质<select v-model="bitrate"><option v-for="rate in [128,192,320,740,999]" :value="String(rate)">{{rate>320?'无损 '+rate:rate+' kbps'}}</option></select></label>
       <label>自动扫描文件夹<input type="checkbox" v-model="autoScan"></label>
-      <div class="line"><button @click="emit('directories')">音乐文件夹</button><button @click="emit('sound')">声音设置</button><small>声屿 v1.0.0</small></div>
+      <div class="line"><button @click="emit('directories')">音乐文件夹</button><button @click="emit('sound')">声音设置</button><small>声屿 v{{version}}</small></div>
     </section>
   </div>
 </template>

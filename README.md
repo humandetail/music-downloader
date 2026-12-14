@@ -2,9 +2,9 @@
 
 按歌单 ID 批量保存音频、原文 LRC 歌词和封面。脚本会把歌名、歌手、封面和歌词写入 MP3 或 FLAC 标签，播放器可以直接从音频读取这些信息。
 
-## macOS 桌面客户端
+## 桌面客户端
 
-双击 `build/v1.0.0/声屿.app`。如果旧版还在菜单栏运行，先用 ⌘Q 退出。桌面版在 Go 进程中搜索、下载和读取音乐，无需 Python 或本地 HTTP 端口。当前构建目标为 macOS 14 及以上，程序架构跟随构建机器。
+在 [GitHub Releases](https://github.com/humandetail/music-downloader/releases/latest) 下载系统对应的 ZIP，解压后打开应用。如果旧版还在菜单栏运行，先用 ⌘Q 退出。桌面版在 Go 进程中搜索、下载和读取音乐，无需 Python 或本地 HTTP 端口。macOS 14 及以上的 Intel 机型选 x86_64，Apple Silicon 选 arm64。Windows 10/11 x64 解压后运行 `Shengyu.exe`，需要 Microsoft Edge WebView2 Runtime。Windows 版跟随系统默认音频输出，快捷键用 Ctrl 替代 ⌘。
 
 - 首次从项目内启动会使用现有的 `music` 目录。在其他位置首次启动默认使用 `~/Music/声屿`。
 - 在「本地曲库 → 切换曲库」选择包含 `songs`、`covers` 和 `lyrics` 的上层目录。新下载也会写到该目录，切换不会移动已有文件。搜索和下载结束或暂停下载后可切换。新目录读取失败时继续使用原曲库和队列。
@@ -41,14 +41,22 @@
 - 底栏「词」打开置顶歌词，拖动文字可移动窗口。右上角的设置可调整歌词字号、列表密度、唱片插画、自动扫描、音源、音质和纯色主题。设置和音效自动保存在 SQLite 中。
 - 在「我的歌单」旁点「＋ → 新建智能歌单」。可组合歌手、专辑、格式、播放次数、添加时间、收藏和歌词条件，保存前显示符合全部条件的数量。选中智能歌单后可编辑或删除规则，删除歌单不影响音频文件。
 
+### GitHub Actions 构建和发布
+
+每次推送分支或创建、更新拉取请求时，Windows x64、macOS Intel 和 macOS Apple Silicon 三个原生环境并行执行类型检查、离线测试和打包。可在 Actions 对应运行的 Artifacts 中获取构建结果。
+
+确认目标提交通过检查后，创建并推送形如 `v1.0.1` 的正式版本标签。工作流从标签读取版本，写入设置页、macOS 应用信息和 Windows 版本资源。三个平台都通过校验后，发布任务复核 SHA-256 并上传三个 ZIP 和 `SHA256SUMS.txt` 到 GitHub Release。macOS 使用临时签名，Windows 未签名。
+
 ### 从源码构建
 
-安装 Xcode Command Line Tools、Go 1.27.5、Node.js 22.12+。首次构建需要联网获取依赖。
+macOS 安装 Xcode Command Line Tools、Go 1.27.5、Node.js 22.12+。首次构建需要联网获取依赖。
 
 ```bash
 npm ci
 npm run desktop
 ```
+
+Windows x64 安装 Go、Node.js、PowerShell 7 和 MinGW-w64，在 PATH 中提供 gcc 和 windres。依次执行 `npm ci`、`npm run build`、`pwsh -File scripts/windows.ps1`。
 
 Vue 前端由 Vite 构建。Go 内嵌 `dist` 并使用 MyGo v0.11.1 管理桌面窗口、音频、菜单和系统控制，SQLite 使用 go-sqlite3，构建时需要启用 cgo。桌面构建只打包 Go 可执行文件和应用资源。脚本对本机应用进行临时签名，不包含 Apple 公证。
 
