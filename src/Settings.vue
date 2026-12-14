@@ -1,0 +1,43 @@
+<script setup lang="ts">
+import {themes,type Theme} from './preferences'
+import Icon from './Icon.vue'
+const theme=defineModel<Theme>('theme',{required:true})
+const compact=defineModel<boolean>('compact',{required:true})
+const artwork=defineModel<boolean>('artwork',{required:true})
+const autoScan=defineModel<boolean>('autoScan',{required:true})
+const textSize=defineModel<number>('textSize',{required:true})
+const bitrate=defineModel<string>('bitrate',{required:true})
+const source=defineModel<string>('source',{required:true})
+defineProps<{sources:Record<string,string>}>()
+const emit=defineEmits<{close:[];directories:[];sound:[]}>()
+</script>
+<template>
+  <div class="scrim modal" @click.self="emit('close')">
+    <section class="picker settings">
+      <div class="line"><h2>设置</h2><button title="关闭设置" @click="emit('close')"><Icon name="close"/></button></div>
+      <div class="swatches">
+        <button v-for="(value,key) in themes" :key="key" :aria-pressed="key===theme" @click="theme=key">
+          <i :style="{backgroundColor:value.hero}"></i>{{value.name}}
+        </button>
+      </div>
+      <label>紧凑列表<input type="checkbox" v-model="compact"></label>
+      <label>显示唱片插画<input type="checkbox" v-model="artwork"></label>
+      <label>桌面歌词字号<select v-model.number="textSize"><option v-for="n in [18,24,28,32]" :value="n">{{n}} px</option></select></label>
+      <label>音源<select v-model="source"><option v-for="(label,key) in sources" :value="key">{{label}}</option></select></label>
+      <label>下载音质<select v-model="bitrate"><option v-for="rate in [128,192,320,740,999]" :value="String(rate)">{{rate>320?'无损 '+rate:rate+' kbps'}}</option></select></label>
+      <label>自动扫描文件夹<input type="checkbox" v-model="autoScan"></label>
+      <div class="line"><button @click="emit('directories')">音乐文件夹</button><button @click="emit('sound')">声音设置</button><small>声屿 v1.0.0</small></div>
+    </section>
+  </div>
+</template>
+<style scoped>
+.settings{width:460px;padding:24px}
+label,.swatches{display:flex;justify-content:space-between;align-items:center;padding:13px 2px;border-bottom:1px solid var(--line)}
+.swatches{padding:4px 0 20px;gap:8px}
+.swatches button{flex:1;display:grid;gap:7px;border:1px solid transparent}
+.swatches button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.swatches i{width:54px;height:28px;border-radius:6px}
+input{flex:none;accent-color:var(--accent);width:17px;height:17px}
+select{color:var(--peach)}
+.line:last-child{margin:18px 0 0}
+</style>

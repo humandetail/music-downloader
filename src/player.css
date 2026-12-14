@@ -1,0 +1,120 @@
+.tabs,.rowTools,.queued,.compact,.picker .line {display:flex;align-items:center}
+.tabs {gap:3px;flex-wrap:wrap}
+.tabs button {padding:8px 12px;border-radius:20px}
+.tabs select {max-width:155px;color:var(--peach);margin-left:8px;text-overflow:ellipsis}
+.hero h1 {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:43%}
+.row.local:not(.job,.remote) {grid-template-columns:34px minmax(135px,2fr) minmax(100px,1fr) minmax(60px,.5fr) 95px 118px}
+.rowTools button,.volume button {padding:9px}
+.liked,.row .liked {color:var(--accent)}
+footer {z-index:6}
+footer .track {min-width:130px}
+footer .track:hover b {color:var(--accent)}
+footer .volume input {min-width:40px}
+#toast {z-index:12}
+.lyrics {position:fixed;inset:0 0 86px;z-index:4;display:grid;grid-template-columns:42% 1fr;gap:8vw;align-items:center;padding-inline:9vw;transition:background-color .35s}
+.back {position:absolute;top:26px;left:3vw;background:#ffffff12;border-radius:50%;width:42px;height:42px}
+.sleeve {width:min(100%,52vh);justify-self:center;min-width:0}
+.sleeve img,.emptyCover {display:grid;place-items:center;width:100%;aspect-ratio:1;object-fit:cover;border-radius:18px;background:var(--hero);color:#241818}
+.emptyCover svg {width:32%;height:32%}
+.sleeve .line {flex-wrap:nowrap}
+.sleeve h2 {font-size:clamp(21px,2.2vw,36px);line-height:1.35;margin-bottom:6px}
+.sleeve span {color:var(--peach);font-size:16px}
+.sleeve button svg {width:26px;height:26px}
+.verses {height:calc(100vh - 86px);padding-block:calc(50vh - 72px);overflow-y:auto;scrollbar-width:none;overscroll-behavior:contain}
+.verses button {display:block;width:100%;white-space:normal;overflow-wrap:anywhere;text-align:left;padding:12px 15px;color:#d4bdb5;font-size:clamp(18px,1.9vw,31px);font-weight:560}
+.verses button:disabled {opacity:1}
+.verses button.singing {color:var(--accent);font-weight:750}
+.scrim {position:fixed;inset:0 0 86px;background:#09060566;z-index:5;display:flex;justify-content:flex-end}
+.drawer,.picker {background:#241e1d;box-shadow:-6px 0 32px #0003}
+.drawer {width:min(420px,50vw);display:flex;flex-direction:column;padding:0 16px 12px}
+.drawer .line {margin:14px 0 8px;padding-left:10px}
+.queueList {overflow:auto;overscroll-behavior:contain}
+.queued {gap:10px;border-radius:9px;padding:10px 6px 10px 12px;color:var(--dim);cursor:grab}
+.queued.over {outline:1px solid var(--accent);outline-offset:-1px}
+.queued .track {flex:1}
+.queued .track svg {width:15px}
+.modal {inset:0;z-index:8;align-items:center;justify-content:center}
+.picker {width:390px;max-height:90vh;overflow:auto;border-radius:20px;padding:20px;border:1px solid var(--line)}
+.picker .line {margin:0 0 15px;flex-wrap:nowrap}
+.picker form {margin-top:18px}
+.lists {max-height:35vh;overflow:auto;border-top:1px solid var(--line);margin-top:14px}
+.lists button {justify-content:space-between;width:100%}
+.lists span,.compactInfo b,.compactInfo small {display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.compact {height:100vh;gap:15px;padding:10px 14px;background:#211d1c;overflow:hidden}
+.compact .cover {width:82px;height:82px;border-radius:10px}
+.compactInfo {flex:1;min-width:0}
+.compactInfo b {font-size:16px}
+.compact .controls {justify-content:flex-start;gap:12px;margin-top:5px}
+.compact button,.compact #toggle {padding:7px}
+.compact .tools {display:grid;gap:8px}
+.elapsed {position:fixed;bottom:0;left:0;height:3px;background:var(--accent)}
+@media(max-width:960px){
+ .row.local:not(.job,.remote) {grid-template-columns:30px minmax(130px,2fr) 1fr 70px 118px}
+ .row.local:not(.job,.remote)>:nth-child(5){display:block}
+ .row.local:not(.job,.remote)>:nth-child(4){display:none}
+ .controls{gap:10px}
+ .volume button{padding:5px}
+}
+.browse{display:flex;align-items:center;gap:16px;margin:12px 0;color:var(--peach)}
+.browse select{max-width:55%}
+.fields label{display:flex;gap:16px;align-items:center;margin:16px 0}
+.fields input,.fields select{background:#ffffff0b;padding:10px;border-radius:8px}
+.picker{overflow-wrap:anywhere}
+.job{grid-template-columns:28px 1.5fr 1fr 110px 1.4fr 108px}
+.job .rowTools button{padding:6px}
+.track small{font-size:12px}
+footer .volume{width:30%;gap:1px}
+footer .volume button{padding:7px}
+@media(max-width:1020px){footer .volume input{width:60px}footer .volume button{padding:5px}.controls{gap:7px}}
+.dense .local:not(.head){padding-block:4px}
+.dense .local .cover{height:32px;width:32px}
+.dense .local .track small{display:none}
+.dense .hero{padding-block:22px}
+.dense .hero h1{font-size:36px}
+.dense .hero p{margin-bottom:14px}
+.dense .line{margin-top:12px}
+header form{min-width:220px}
+.quality select{max-width:104px}
+@media(max-width:1180px){
+ header{gap:6px;padding-inline:3vw}
+ nav button{padding:9px}
+ .tabs button{padding:8px}
+ .actions input{width:135px}
+ .actions{gap:5px}
+}
+@media(max-width:960px){
+ header form{order:4;flex-basis:100%;max-width:none}
+ nav{width:auto}
+}
+@media(max-width:960px),(max-height:680px){
+  header{padding-block:10px}
+  nav{order:0}
+  .hero,.dense .hero{padding-block:15px}
+  .hero h1,.dense .hero h1{font-size:30px;margin-bottom:4px}
+  .hero p,.dense .hero p{margin-bottom:10px;font-size:13px}
+  .hero button,.hero button+button{padding:7px 15px}
+  .hero button+button{padding:7px}
+  main>.line{margin:10px 0 4px;gap:5px}
+  main .browse{margin:5px 0}
+  .local:not(.head){padding-block:6px}
+}
+@media(max-width:960px){
+  header{flex-wrap:nowrap;gap:5px}
+  header form{order:0;flex-basis:0;min-width:210px;gap:5px;padding-left:9px}
+  header .primary{padding-inline:13px}
+  header nav{gap:1px}
+  header nav button{padding:8px 6px}
+  .brand{font-size:19px;gap:6px}
+  .logo svg{width:24px}
+  .quality{display:none}
+  .tabs select{max-width:108px}
+  .hero canvas{width:108%}
+  .row.local:not(.job,.remote){grid-template-columns:28px minmax(110px,2fr) minmax(70px,1fr) 74px 110px}
+}
+button:focus-visible,select:focus-visible,input[type=range]:focus-visible{
+  outline:2px solid var(--accent);
+  outline-offset:3px;
+}
+.hero button:focus-visible{outline-color:#241818}
+.status.running{color:var(--peach);font-variant-numeric:tabular-nums}
+.status.paused,.status.cancelled{color:var(--dim)}

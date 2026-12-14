@@ -1,0 +1,355 @@
+import { computed, ref, shallowRef, watch } from 'vue'
+import { Desktop, events } from './mygo'
+
+import type { Song, Effects } from './mygo'
+export type { Song }
+
+export const modes = { loop:'列表循环', one:'单曲循环', order:'顺序播放', shuffle:'随机播放' }
+type Mode = keyof typeof modes
+
+interface Session {
+  mode?: Mode
+  original?: string[]
+  queue: string[]
+  file?: string
+  position: number
+  volume: number
+  muted: boolean
+}
+
+export function usePlayer(notify: (message: string) => void, record: (file: string) => void) {
+  const audio = new Audio()
+  const effects = ref<Effects>({speed:1,fade:0,bands:Array(10).fill(0),normalize:false})
+  const mixer=ref(false)
+  const bars = shallowRef<number[]>([])
+  const nativeAudio = ref(false)
+  watch(effects,settings=>{
+    audio.playbackRate=settings.speed
+    Desktop.effects(settings)
+  },{deep:true})
+  const current = shallowRef<Song>()
+  const playing = ref(false)
+  const time = ref(0)
+  const duration = ref(0)
+  const volume = ref(0.8)
+  const muted = ref(false)
+  const folder = ref('')
+  const base = ref('')
+  const library = shallowRef<Song[]>([])
+  const queue = shallowRef<Song[]>([])
+  const display = computed(() => current.value ?? queue.value[0] ?? library.value[0])
+  const mode = ref<Mode>('loop')
+  let original: Song[] = []
+  let counted = false
+  let lastSaved = 0
+
+  let pendingSave=Promise.resolve()
+  async function save() {
+    if (!folder.value) return
+    const session: Session = {
+      mode: mode.value,
+      original: original.map(song => song.file),
+      queue: queue.value.map(song => song.file),
+      file: current.value?.file,
+      position: time.value,
+      volume: volume.value,
+      muted: muted.value
+    }
+    lastSaved = Date.now()
+    const key=folder.value
+    const snapshot=JSON.stringify(session)
+    pendingSave=pendingSave.then(()=>Desktop.remember(key,snapshot))
+      .catch(error => notify('播放状态保存失败 ' + error))
+    await pendingSave
+  }
+
+  let generation = 0
+  let native = false
+  let loading = false
+  let poll = 0
+  let revision = 0
+  let playback=0
+
+  function prepare(){
+    if(!native || !current.value)return
+    const i=queue.value.findIndex(s=>s.file===current.value?.file)
+    const next=queue.value[i+1]??(mode.value==='loop'?queue.value[0]:undefined)
+    const file=mode.value==='one'||next===current.value?'':next?.file??''
+    Desktop.prepare(generation,file)
+  }
+  watch([queue,mode],prepare)
+
+  function reset() {
+    nativeAudio.value=false
+    bars.value=[]
+    playback++
+    generation++
+    window.clearTimeout(poll)
+    playing.value = false
+    counted = false
+    native = false
+    loading = false
+    audio.onloadedmetadata = null
+    audio.pause()
+    audio.removeAttribute('src')
+    audio.load()
+  }
+
+  async function load(song: Song, position = 0, autoplay = false) {
+    reset()
+    const id = generation
+    current.value = song
+    time.value = position
+    duration.value = 0
+    loading = true
+    try {
+      const length = await Desktop.load(song.file, id, position, muted.value ? 0 : volume.value)
+      if (id !== generation) return
+      native = length >= 0
+      if (native) {
+        if(length>0 && position>=length)time.value=0
+        duration.value = length
+        nativeAudio.value=true
+        prepare()
+      } else {
+        audio.defaultPlaybackRate=effects.value.speed
+        audio.src = base.value + '/songs?name=' + encodeURIComponent(song.file)
+        audio.onloadedmetadata = () => {
+          duration.value = audio.duration
+          if (position > 0 && position < audio.duration) audio.currentTime = position
+          publish()
+        }
+      }
+      loading = false
+      publish()
+      if (autoplay) resume()
+    } catch (error) {
+      if (id !== generation) return
+      loading = false
+      notify('打开歌曲失败 ' + error)
+    }
+  }
+
+  function restore(url: string, directory: string, songs: Song[], session: string | null) {
+    reset()
+    base.value = url
+    folder.value = directory
+    library.value = songs
+    current.value = undefined
+    duration.value = time.value = 0
+    const saved: Session = session ? JSON.parse(session) : {queue:[],volume:0.8,muted:false,position:0}
+    volume.value = audio.volume = saved.volume
+    muted.value = audio.muted = saved.muted
+    const files = new Map(songs.map(song => [song.file, song]))
+    const resolve = (names: string[]) => names.map(file => files.get(file)).filter((song): song is Song => !!song)
+    mode.value = saved.mode ?? 'loop'
+    queue.value = resolve(saved.queue)
+    original = resolve(saved.original ?? [])
+    const last = queue.value.find(song => song.file === saved.file)
+    if (last) load(last, saved.position)
+    else {
+      Desktop.load('',generation,0,0)
+      publish()
+    }
+  }
+
+  function reconcile(songs:Song[]){
+    const available=new Map(songs.map(song=>[song.file,song]))
+    const update=(items:Song[])=>items.map(song=>available.get(song.file)).filter((song):song is Song=>!!song)
+    original=update(original)
+    const remaining=update(queue.value)
+    if(current.value&&!available.has(current.value.file)){
+      editQueue(remaining)
+      return
+    }
+    if(current.value)current.value=available.get(current.value.file)
+    queue.value=remaining
+  }
+
+  function play(song: Song, songs: Song[], position = 0) {
+    if (songs !== queue.value) {
+      original = mode.value === 'shuffle' ? songs : []
+      queue.value = mode.value === 'shuffle' ? randomized(songs, song) : songs
+    }
+    load(song,position,true)
+  }
+
+  async function resume() {
+    const id = generation
+    const run=++playback
+    try {
+      if (native) await Desktop.audio(id, 'play', 0)
+      else await audio.play()
+      if (run!==playback) return
+      playing.value = true
+      if (!counted && current.value) {
+        record(current.value.file)
+        counted = true
+      }
+      window.clearTimeout(poll)
+      const tick=async()=>{
+        const requested=revision
+        const cursor = native ? await Desktop.cursor(id,mixer.value) : null
+        if (run!==playback) return
+        poll=window.setTimeout(tick,mixer.value?100:250)
+        if(requested!==revision)return
+        if(cursor){
+          bars.value=cursor.bars
+          time.value=cursor.position
+          if(cursor.file!==current.value?.file){
+            const song=queue.value.find(s=>s.file===cursor.file)
+            if(song){
+              current.value=song
+              duration.value=cursor.duration
+              record(song.file)
+              prepare()
+              publish()
+              save()
+            }
+          }
+        }else if(!native)time.value=audio.currentTime
+        if (Date.now() - lastSaved > 2500) save()
+      }
+      poll=window.setTimeout(tick,100)
+      publish()
+      save()
+    } catch (error) {
+      if (id === generation) notify('无法播放 ' + error)
+    }
+  }
+
+  function toggle() {
+    if (loading) return
+    if (!current.value) {
+      const songs = queue.value.length ? queue.value : library.value
+      if (songs.length) play(songs[0], songs)
+    } else if (!playing.value) resume()
+    else {
+      if (native) Desktop.audio(generation, 'pause', 0)
+      else audio.pause()
+      playback++
+      playing.value = false
+      window.clearTimeout(poll)
+      publish()
+      save()
+    }
+  }
+
+  function step(offset: number) {
+    const songs = queue.value.length ? queue.value : library.value
+    if (!songs.length) return
+    const index = songs.findIndex(song => song.file === current.value?.file)
+    let next = (index + offset + songs.length) % songs.length
+    if (index < 0) next = offset > 0 ? 0 : songs.length - 1
+    if (mode.value === 'shuffle' && index === songs.length - 1 && offset > 0 && songs.length > 1) {
+      queue.value = randomized(songs, current.value)
+      play(queue.value[1], queue.value)
+      return
+    }
+    play(songs[next], songs)
+  }
+
+  function randomized(songs: Song[], first?: Song) {
+    const shuffled = songs.filter(song => song.file !== first?.file)
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      ;[shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]
+    }
+    if (first) shuffled.unshift(first)
+    return shuffled
+  }
+
+  function shuffle(songs: Song[]) {
+    mode.value = 'shuffle'
+    original = songs
+    queue.value = randomized(songs)
+    play(queue.value[0], queue.value)
+  }
+
+  function cycle() {
+    const names = Object.keys(modes) as Mode[]
+    const next = names[(names.indexOf(mode.value) + 1) % names.length]
+    if (next === 'shuffle') {
+      original = queue.value
+      queue.value = randomized(original, current.value)
+    } else if (mode.value === 'shuffle') {
+      queue.value = original
+      original = []
+    }
+    mode.value = next
+    notify(modes[next])
+    save()
+  }
+
+  function editQueue(songs: Song[]) {
+    const index = queue.value.findIndex(song => song.file === current.value?.file)
+    queue.value = songs
+    if (mode.value === 'shuffle') {
+      const retained=new Set(songs.map(song=>song.file))
+      const known=new Set(original.map(song=>song.file))
+      original=[...original.filter(song=>retained.has(song.file)),...songs.filter(song=>!known.has(song.file))]
+    }
+    if (index >= 0 && !songs.some(song => song.file === current.value?.file)) {
+      if (songs.length) {
+        load(songs[index % songs.length],0,playing.value)
+      } else {
+        reset()
+        current.value = undefined
+        Desktop.load('',generation,0,0)
+        time.value = duration.value = 0
+        publish()
+      }
+    }
+    save()
+  }
+
+  function insert(song: Song, next: boolean) {
+    if (current.value?.file === song.file) return
+    const songs = queue.value.filter(item => item.file !== song.file)
+    const index = songs.findIndex(item => item.file === current.value?.file)
+    songs.splice(next ? index + 1 : songs.length, 0, song)
+    editQueue(songs)
+    notify(next ? '已设为下一首' : '已加入播放队列')
+  }
+
+  function publish() {
+    const song = current.value
+    Desktop.publish(song?.title ?? '',song?.artist ?? '',time.value,duration.value,playing.value)
+  }
+
+  function seek(position: number) {
+    if (!current.value) return
+    revision++
+    time.value = position
+    if (native) Desktop.audio(generation,'seek',position)
+    else audio.currentTime = position
+    publish()
+    save()
+  }
+
+  function sound(level: number, silent: boolean) {
+    volume.value = audio.volume = level
+    muted.value = audio.muted = silent
+    if (native) Desktop.audio(generation,'volume',silent ? 0 : level)
+    save()
+  }
+
+  function finish() {
+    playback++
+    window.clearTimeout(poll)
+    playing.value = false
+    counted = false
+    if (mode.value === 'one') {
+      seek(0)
+      resume()
+    } else if (mode.value === 'order' && queue.value.at(-1)?.file === current.value?.file) {
+      seek(0)
+    } else step(1)
+  }
+  audio.onended = finish
+  events.ended.on(id => { if (id === generation) finish() })
+  events.scrub.on(seek)
+  document.addEventListener('visibilitychange', () => { if (document.hidden) save() })
+  return { mixer, effects, bars, nativeAudio, library, folder, base, current, display, playing, time, duration, volume, muted,
+    queue, mode, cycle, insert, editQueue, play, toggle, step, shuffle, seek, sound, save, restore, reconcile }
+}

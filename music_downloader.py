@@ -11,6 +11,7 @@ import shutil
 import sys
 from tempfile import NamedTemporaryFile
 import time
+from threading import Lock
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
@@ -280,42 +281,56 @@ def write_audio_tags(path, title, artist, cover_path, lrc):
         temp_path.unlink(missing_ok=True)
 
 
+def make_request(source, interval, timeout):
+    next_request = 0.0
+    lock = Lock()
+
+    def api_request(kind, item_id=None, **params):
+        nonlocal next_request
+        if item_id is not None:
+            params["id"] = item_id
+        query = urlencode(dict(types=kind, source=source, **params))
+        with lock:
+            delay = next_request - time.monotonic()
+            if delay > 0:
+                time.sleep(delay)
+            next_request = time.monotonic() + interval
+        with urlopen(Request(f"{API_BASE}?{query}", headers=HEADERS), timeout=timeout) as response:
+            return json.load(response)
+
+    return api_request
+
+
 def main():
     args = parse_args()
     if mutagen is None:
         print("缺少 mutagen。请先运行 python3 -m pip install -r requirements.txt", file=sys.stderr)
         return 1
-    next_request = 0.0
-    metadata_only = args.lyrics_only or args.cover_only
-    want_lyrics = not metadata_only or args.lyrics_only
-    want_cover = not metadata_only or args.cover_only
-
-    def api_request(kind, item_id, **params):
-        nonlocal next_request
-        delay = next_request - time.monotonic()
-        if delay > 0:
-            time.sleep(delay)
-        query = urlencode(dict(types=kind, id=item_id, source=args.source, **params))
-        next_request = time.monotonic() + args.delay
-        with urlopen(Request(f"{API_BASE}?{query}", headers=HEADERS), timeout=args.timeout) as response:
-            return json.load(response)
-
+    api_request = make_request(args.source, args.delay, args.timeout)
     print(f"正在获取歌单 {args.playlist_id} …")
     try:
         songs = fetch_playlist(api_request("playlist", args.playlist_id))
         if not songs:
             raise ValueError("歌单为空")
-        songs_dir = args.save_dir / "songs"
-        lyrics_dir = args.save_dir / "lyrics"
-        covers_dir = args.save_dir / "covers"
-        for directory in (songs_dir, lyrics_dir, covers_dir):
-            directory.mkdir(parents=True, exist_ok=True)
+        return download_tracks(songs, args, api_request)
     except REQUEST_ERRORS as exc:
         print(f"初始化失败：{exc}", file=sys.stderr)
         return 1
 
+
+def download_tracks(songs, args, api_request, report=print):
+    metadata_only = args.lyrics_only or args.cover_only
+    want_lyrics = not metadata_only or args.lyrics_only
+    want_cover = not metadata_only or args.cover_only
+
+    songs_dir = args.save_dir / "songs"
+    lyrics_dir = args.save_dir / "lyrics"
+    covers_dir = args.save_dir / "covers"
+    for directory in (songs_dir, lyrics_dir, covers_dir):
+        directory.mkdir(parents=True, exist_ok=True)
+
     total = len(songs)
-    print(f"共 {total} 首，音质 {args.bitrate}，API 请求间隔 {args.delay:g} 秒")
+    report(f"共 {total} 首，音质 {args.bitrate}，API 请求间隔 {args.delay:g} 秒")
     success = fail = skip = 0
     lyric_success = lyric_fail = lyric_missing = lyric_skip = 0
     cover_success = cover_fail = cover_missing = cover_skip = 0
@@ -325,9 +340,9 @@ def main():
         song = song if isinstance(song, dict) else {}
         title, artist, song_id = track_details(song, index)
         name = f"{title} - {artist}" if artist else title
-        print(f"[{index}/{total}] {name}")
+        report(f"[{index}/{total}] {name}")
         if not song_id:
-            print("    缺少歌曲 ID，跳过")
+            report("    缺少歌曲 ID，跳过")
             skip += 1
             continue
 
@@ -344,22 +359,24 @@ def main():
                 continue
         else:
             try:
+                report("正在获取音频")
                 info = api_request("url", song_id, br=args.bitrate)
                 url = info.get("url") if isinstance(info, dict) else None
                 if not isinstance(url, str) or not url:
                     raise ValueError("接口未返回可用的歌曲链接")
+                report("正在下载音频")
                 path, size = download_file(url, songs_dir, filename, args.timeout)
                 audio_paths = [path]
             except REQUEST_ERRORS as exc:
-                print(f"    下载失败：{exc}", file=sys.stderr)
+                report(f"    下载失败：{exc}", file=sys.stderr)
                 fail += 1
                 continue
 
             if size is None:
-                print("    音频已存在，跳过")
+                report("    音频已存在，跳过")
                 skip += 1
             else:
-                print(f"    下载完成（{size / 1024**2:.2f} MiB）→ {path.name}")
+                report(f"    下载完成（{size / 1024**2:.2f} MiB）→ {path.name}")
                 success += 1
 
         cover_path = None
@@ -370,6 +387,7 @@ def main():
                 cover_skip += 1
             else:
                 try:
+                    report("正在获取封面")
                     album = song.get("al") or song.get("album")
                     cover_url = album.get("picUrl") if isinstance(album, dict) else None
                     if not cover_url and song.get("pic_id"):
@@ -382,13 +400,13 @@ def main():
                         target = covers_dir / (filename + suffix)
                         save_sidecar(target, image)
                         cover_path = target
-                        print(f"    封面已保存 → {cover_path.name}")
+                        report(f"    封面已保存 → {cover_path.name}")
                         cover_success += 1
                     else:
-                        print("    接口暂无封面")
+                        report("    接口暂无封面")
                         cover_missing += 1
                 except REQUEST_ERRORS as exc:
-                    print(f"    封面获取失败：{exc}", file=sys.stderr)
+                    report(f"    封面获取失败：{exc}", file=sys.stderr)
                     cover_fail += 1
 
         lrc_path = lyrics_dir / (filename + ".lrc")
@@ -397,25 +415,26 @@ def main():
                 lyric_skip += 1
             else:
                 try:
+                    report("正在获取歌词")
                     info = api_request("lyric", song.get("lyric_id") or song_id)
                     if not isinstance(info, dict) or "lyric" not in info:
                         raise ValueError("歌词接口响应格式不正确")
                     lyrics = info["lyric"]
                     if isinstance(lyrics, str) and lyrics.strip():
                         save_sidecar(lrc_path, (lyrics.rstrip("\r\n") + "\n").encode("utf-8"))
-                        print(f"    歌词已保存 → {lrc_path.name}")
+                        report(f"    歌词已保存 → {lrc_path.name}")
                         lyric_success += 1
                     else:
-                        print("    接口暂无歌词")
+                        report("    接口暂无歌词")
                         lyric_missing += 1
                 except REQUEST_ERRORS as exc:
-                    print(f"    歌词获取失败：{exc}", file=sys.stderr)
+                    report(f"    歌词获取失败：{exc}", file=sys.stderr)
                     lyric_fail += 1
 
         try:
             lrc = lrc_path.read_text(encoding="utf-8-sig") if want_lyrics and lrc_path.is_file() else ""
         except REQUEST_ERRORS as exc:
-            print(f"    读取本地歌词失败：{exc}", file=sys.stderr)
+            report(f"    读取本地歌词失败：{exc}", file=sys.stderr)
             tag_fail += 1
             lrc = ""
         for path in audio_paths:
@@ -425,20 +444,20 @@ def main():
             try:
                 if write_audio_tags(path, title, artist, cover_path, lrc.strip()):
                     tag_success += 1
-                    print(f"    已写入音频标签 → {path.name}")
+                    report(f"    已写入音频标签 → {path.name}")
             except REQUEST_ERRORS + (mutagen.MutagenError,) as exc:
-                print(f"    标签写入失败（{path.name}）：{exc}", file=sys.stderr)
+                report(f"    标签写入失败（{path.name}）：{exc}", file=sys.stderr)
                 tag_fail += 1
 
     if metadata_only:
-        print(f"未匹配到音频或缺少歌曲 ID：{skip} 首")
+        report(f"未匹配到音频或缺少歌曲 ID：{skip} 首")
     else:
-        print(f"音频。成功 {success}，失败 {fail}，跳过 {skip}，总计 {total}")
+        report(f"音频。成功 {success}，失败 {fail}，跳过 {skip}，总计 {total}")
     if want_lyrics:
-        print(f"歌词。保存 {lyric_success}，已有 {lyric_skip}，暂无 {lyric_missing}，失败 {lyric_fail}")
+        report(f"歌词。保存 {lyric_success}，已有 {lyric_skip}，暂无 {lyric_missing}，失败 {lyric_fail}")
     if want_cover:
-        print(f"封面。保存 {cover_success}，已有 {cover_skip}，暂无 {cover_missing}，失败 {cover_fail}")
-    print(f"音频标签。更新 {tag_success}，格式暂不支持 {tag_unsupported}，失败 {tag_fail}")
+        report(f"封面。保存 {cover_success}，已有 {cover_skip}，暂无 {cover_missing}，失败 {cover_fail}")
+    report(f"音频标签。更新 {tag_success}，格式暂不支持 {tag_unsupported}，失败 {tag_fail}")
     return int(fail > 0 or lyric_fail > 0 or cover_fail > 0 or tag_fail > 0)
 
 
