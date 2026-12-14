@@ -80,7 +80,7 @@ jobs:
         run: |
           bash scripts/desktop.sh
           cd "build/v$VITE_VERSION"
-          lipo -verify_arch "${{ matrix.platform == 'macOS-arm64' && 'arm64' || 'x86_64' }}" 声屿.app/Contents/MacOS/shengyu
+          lipo 声屿.app/Contents/MacOS/shengyu -verify_arch "$(uname -m)"
           ditto -c -k --keepParent --norsrc 声屿.app "Shengyu-v$VITE_VERSION-${{ matrix.platform }}.zip"
       - name: Verify ZIP and record SHA-256
         shell: python
