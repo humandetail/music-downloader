@@ -53,6 +53,53 @@ func (d *Desktop) Load(file string, id int, position, volume float64) (float64, 
 	if err != nil {
 		return -1, nil
 	}
+	return d.startTrack(t, id, position, volume), nil
+}
+
+// SwitchBacking keeps the queue identity and uses the device cursor rather
+// than the last position polled by the UI. Open the new track before closing.
+func (d *Desktop) SwitchBacking(file string, id int, backing bool) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	item, ok := d.service.media[file]
+	p := d.audio.stream
+	if !ok || p == nil || d.audio.id != id {
+		return errors.New("当前歌曲已更换")
+	}
+	if backing {
+		path, err := backingPath(item.path)
+		if err != nil {
+			return err
+		}
+		item.path = path
+	}
+	t, err := openTrack(item)
+	if err != nil {
+		return err
+	}
+	player := d.audio.player
+	elapsed := player.Position().Seconds()
+	p.mu.Lock()
+	current := p.head
+	if p.prev != nil && int64(elapsed*float64(p.rate)) < p.prev.start+p.prev.pos {
+		current = p.prev
+	}
+	position := elapsed - float64(current.start)/float64(p.rate)
+	p.mu.Unlock()
+	if current.name != file {
+		t.file.Close()
+		return errors.New("当前歌曲已更换")
+	}
+	playing, volume := player.Playing(), player.Volume()
+	d.audio.close()
+	d.startTrack(t, id, position, volume)
+	if playing {
+		d.audio.player.Play()
+	}
+	return nil
+}
+
+func (d *Desktop) startTrack(t *track, id int, position, volume float64) float64 {
 	fx := d.audio.fx
 	stream := &pipeline{rate: t.SampleRate(), channels: t.Channels(), head: t, fx: fx, gain: 1, filters: equalizer(t.SampleRate(), fx.Bands)}
 	player := audio.NewPlayer(stream)
@@ -66,7 +113,7 @@ func (d *Desktop) Load(file string, id int, position, volume float64) (float64, 
 		player.Seek(seconds(position))
 	}
 	player.OnEnd(func() { ended.Emit(d.main, id) })
-	return t.duration(), nil
+	return t.duration()
 }
 func (d *Desktop) Audio(id int, action string, value float64) (float64, error) {
 	d.mu.Lock()

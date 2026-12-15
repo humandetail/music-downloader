@@ -19,7 +19,7 @@ interface Session {
 
 export function usePlayer(notify: (message: string) => void, record: (file: string) => void) {
   const audio = new Audio()
-  const effects = ref<Effects>({speed:1,fade:0,bands:Array(10).fill(0),normalize:false})
+  const effects = ref<Effects>({speed:1,fade:0,bands:Array(10).fill(0),normalize:false,widen:false})
   const mixer=ref(false)
   const bars = shallowRef<number[]>([])
   const nativeAudio = ref(false)
@@ -70,6 +70,61 @@ export function usePlayer(notify: (message: string) => void, record: (file: stri
   let revision = 0
   let playback=0
 
+  const backing=ref(false)
+  const separation=shallowRef<{title:string;progress:number}>()
+  const switching=ref(false)
+  let request=0
+
+  async function cancelKaraoke(){
+    request++
+    separation.value=undefined
+    await Desktop.cancelKaraoke()
+  }
+
+  async function toggleKaraoke(){
+    if(separation.value){
+      await cancelKaraoke()
+      return
+    }
+    const song=current.value
+    if(!song || !native || switching.value)return
+    const id=generation
+    const ticket=++request
+    const enable=!backing.value
+    try{
+      if(enable){
+        separation.value={title:song.title,progress:0}
+        while(ticket===request){
+          const progress=await Desktop.karaoke(song.file)
+          if(ticket!==request)return
+          if(progress===100)break
+          separation.value={title:song.title,progress}
+          await new Promise(resolve=>window.setTimeout(resolve,1000))
+        }
+        if(ticket!==request)return
+        separation.value=undefined
+        if(id!==generation || current.value?.file!==song.file){
+          notify('伴奏已保存 · '+song.title)
+          return
+        }
+      }
+      switching.value=true
+      await Desktop.switchBacking(song.file,id,enable)
+      if(id!==generation || current.value?.file!==song.file)return
+      revision++
+      backing.value=enable
+      prepare()
+      notify(enable?'已切换到伴奏':'已切换到原唱')
+    }catch(error){
+      if(ticket===request)notify(String(error))
+    }finally{
+      if(ticket===request){
+        switching.value=false
+        separation.value=undefined
+      }
+    }
+  }
+
   function prepare(){
     if(!native || !current.value)return
     const i=queue.value.findIndex(s=>s.file===current.value?.file)
@@ -80,6 +135,7 @@ export function usePlayer(notify: (message: string) => void, record: (file: stri
   watch([queue,mode],prepare)
 
   function reset() {
+    backing.value=false
     nativeAudio.value=false
     bars.value=[]
     playback++
@@ -132,6 +188,7 @@ export function usePlayer(notify: (message: string) => void, record: (file: stri
 
   function restore(url: string, directory: string, songs: Song[], session: string | null) {
     reset()
+    if(separation.value)void cancelKaraoke()
     base.value = url
     folder.value = directory
     library.value = songs
@@ -199,6 +256,7 @@ export function usePlayer(notify: (message: string) => void, record: (file: stri
           if(cursor.file!==current.value?.file){
             const song=queue.value.find(s=>s.file===cursor.file)
             if(song){
+              backing.value=false
               current.value=song
               duration.value=cursor.duration
               record(song.file)
@@ -350,6 +408,6 @@ export function usePlayer(notify: (message: string) => void, record: (file: stri
   events.ended.on(id => { if (id === generation) finish() })
   events.scrub.on(seek)
   document.addEventListener('visibilitychange', () => { if (document.hidden) save() })
-  return { mixer, effects, bars, nativeAudio, library, folder, base, current, display, playing, time, duration, volume, muted,
+  return { mixer, backing, separation, switching, toggleKaraoke, effects, bars, nativeAudio, library, folder, base, current, display, playing, time, duration, volume, muted,
     queue, mode, cycle, insert, editQueue, play, toggle, step, shuffle, seek, sound, save, restore, reconcile }
 }

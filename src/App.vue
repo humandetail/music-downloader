@@ -63,7 +63,7 @@ const drawer = ref(false)
 const editing = shallowRef<Song>()
 const listForm = ref(false)
 const listName = ref('')
-const {mixer,effects,bars,nativeAudio,queue,mode:playMode,cycle,insert,editQueue,library,folder,base,current,display,playing,time,duration,volume,muted,
+const {mixer,backing,separation,switching,toggleKaraoke,effects,bars,nativeAudio,queue,mode:playMode,cycle,insert,editQueue,library,folder,base,current,display,playing,time,duration,volume,muted,
        play,toggle,step,shuffle,seek,sound,save,restore,reconcile} = usePlayer(notify,record)
 const connecting = ref(true)
 const startupError = ref('')
@@ -427,7 +427,7 @@ onMounted(async()=>{
       textSize.value=values.textSize
       source.value=values.source
       bitrate.value=values.bitrate
-      effects.value=values.effects
+      effects.value={...values.effects,widen:values.effects.widen===true}
     }catch{
       await Desktop.remember('recovery:preferences',saved).catch(error=>notify(String(error)))
       notify('设置读取失败，已使用默认设置')
@@ -584,7 +584,7 @@ onMounted(async()=>{
   <Settings v-if="settings" v-model:theme="theme" v-model:compact="compact" v-model:artwork="artwork"
     v-model:autoScan="autoScan" v-model:textSize="textSize" v-model:source="source" v-model:bitrate="bitrate" :sources="sources"
     @close="settings=false" @directories="settings=false;manage=true" @sound="settings=false;mixer=true"/>
-  <Mixer v-if="mixer" v-model="effects" :native="nativeAudio" :song="current" :bars="playing?bars:[]" :time="time" :duration="duration" @seek="seek" @close="mixer=false" @error="notify"/>
+  <Mixer v-if="mixer" :backing="backing" :separation="separation" :switching="switching" @karaoke="toggleKaraoke" v-model="effects" :native="nativeAudio" :song="current" :bars="playing?bars:[]" :time="time" :duration="duration" @seek="seek" @close="mixer=false" @error="notify"/>
   <Lyrics :lines="lines" :active="activeLine" v-if="lyrics && display" :song="display" :base="base" :time="time" :liked="data.likes.includes(display.file)"
     @close="lyrics=false" @like="like(display.file)" @seek="current ? seek($event) : playFromLyric($event)"/>
   <Queue v-if="drawer" :songs="queue" :current="current" :playing="playing" @close="drawer=false"

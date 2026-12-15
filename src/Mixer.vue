@@ -2,15 +2,28 @@
 import {ref,watch,onMounted} from 'vue'
 import {Desktop,type Device,type Song,type Effects} from './mygo'
 import Icon from './Icon.vue'
-const props=defineProps<{song?:Song;native:boolean;bars:number[];time:number;duration:number}>()
-const emit=defineEmits<{close:[];seek:[number];error:[string]}>()
+const props=defineProps<{song?:Song;native:boolean;backing:boolean;separation?:{title:string;progress:number};switching:boolean;bars:number[];time:number;duration:number}>()
+const emit=defineEmits<{close:[];karaoke:[];seek:[number];error:[string]}>()
 const fx=defineModel<Effects>({required:true})
 const bands=['31','62','125','250','500','1k','2k','4k','8k','16k']
+const widePreset='3D 丽音'
 const presets:Record<string,number[]>={
   平直:[0,0,0,0,0,0,0,0,0,0],
-  人声:[-3,-2,-1,0,2,3,4,2,0,-1],
-  低音:[5,4,3,2,0,-1,-1,0,1,1],
-  流行:[2,3,1,-1,0,2,2,1,2,3]
+  人声:[-7,-6,-4,-2,0,2,4,2,-2,-4],
+  低音:[3,5,3,0,-3,-4,-4,-3,-3,-4],
+  流行:[-3,0,2,3,1,-1,1,2,0,-2],
+  [widePreset]:[2,3,0,-4,-3,-1,1,3,5,4],
+  摇滚:[2,2,-2,-5,-3,1,4,4,1,0],
+  爵士:[-3,1,3,1,-2,-3,-1,0,3,2],
+  古典:[0,0,0,0,0,0,-1,-3,-5,-6],
+  电子:[5,3,-1,-4,-5,-3,-1,1,4,3],
+  清晨轻听:[-5,-3,0,2,2,0,-3,-5,-6,-6]
+}
+function applyPreset(name:string){
+  fx.value={...fx.value,bands:[...presets[name]],widen:name===widePreset}
+}
+function isActive(name:string){
+  return fx.value.widen===(name===widePreset)&&presets[name].every((v,i)=>v===fx.value.bands[i])
 }
 const devices=ref<Device[]>([])
 const peaks=ref<number[]>([])
@@ -41,7 +54,20 @@ watch(()=>[props.song,props.native],async()=>{
         <div class="spectrum"><i v-for="(_,i) in bands" :style="{height:Math.max(4,(bars[i]||0)*100)+'%'}"></i></div>
       </div>
       <small v-else-if="song">WebKit 播放仅支持倍速</small>
-      <div class="line"><b>均衡器</b><div><button v-for="(values,name) in presets" @click="fx.bands=[...values]">{{name}}</button></div></div>
+      <div class="line">
+        <b>均衡器</b>
+        <button v-if="native || separation" :disabled="switching" :class="{active:backing}" @click="emit('karaoke')">
+          {{separation?'取消生成':backing?'切回原唱':'K 歌 · 切换伴奏'}}
+        </button>
+      </div>
+      <div v-if="separation" class="line" role="status">
+        <small>正在生成《{{separation.title}}》伴奏</small>
+        <span>{{separation.progress}}%</span>
+      </div>
+      <div class="presets">
+        <button v-for="name in Object.keys(presets)" :key="name" :aria-pressed="isActive(name)"
+          :class="{active:isActive(name)}" @click="applyPreset(name)">{{name}}</button>
+      </div>
       <div class="bands">
         <label v-for="(label,i) in bands" :key="label">
           <span>{{fx.bands[i]}}</span>
@@ -64,6 +90,8 @@ watch(()=>[props.song,props.native],async()=>{
 </template>
 <style scoped>
 .mixer{width:min(600px,90vw);padding:22px 28px}
+.presets{display:grid;grid-template-columns:repeat(auto-fit,minmax(86px,1fr));gap:4px;margin-bottom:12px}
+.presets button{padding:7px 4px}
 .mixer .bands + .line{margin-top:20px}
 .scope{display:grid;grid-template-columns:1fr 100px;gap:28px}
 .waveform,.spectrum{display:flex;height:72px;align-items:center;gap:1px;padding:0}

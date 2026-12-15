@@ -84,3 +84,29 @@ func TestMeteringIsOptional(t *testing.T) {
 		t.Fatal("meter altered audio")
 	}
 }
+
+func TestStereoEffects(t *testing.T) {
+	buf := []float32{.5, .5, .25, -.25}
+	widenStereo(buf)
+	if [4]float32(buf) != ([4]float32{.4, .4, .25, -.25}) {
+		t.Fatal(buf)
+	}
+}
+
+func TestMonoIgnoresStereoEffects(t *testing.T) {
+	p := pipeline{head: toneTrack(t, "mono.wav", .5), rate: 8000, channels: 1, gain: 1, fx: Effects{Widen: true}}
+	defer p.Close()
+	buf := make([]float32, 512)
+	if n, err := p.Read(buf); err != nil || n != len(buf) || math.Abs(float64(buf[0])-.5) > .001 {
+		t.Fatalf("mono: n=%d err=%v sample=%f", n, err, buf[0])
+	}
+}
+
+func TestEQPeakCompression(t *testing.T) {
+	p := pipeline{channels: 1, rate: 44100, gain: 1, filters: []filter{{b0: 2}}}
+	buf := []float32{.25, .5, .75, -.75}
+	p.process(buf)
+	if buf[0] != .5 || buf[1] <= .85 || buf[1] >= buf[2] || buf[2] >= 1 || buf[3] != -buf[2] {
+		t.Fatal(buf)
+	}
+}

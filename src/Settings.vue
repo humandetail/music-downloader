@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {themes,type Theme} from './preferences'
 import Icon from './Icon.vue'
-const version=import.meta.env.VITE_VERSION || '1.0.1'
+const version=import.meta.env.VITE_VERSION || '1.1.0'
 const theme=defineModel<Theme>('theme',{required:true})
 const compact=defineModel<boolean>('compact',{required:true})
 const artwork=defineModel<boolean>('artwork',{required:true})

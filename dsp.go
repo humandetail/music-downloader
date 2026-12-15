@@ -10,6 +10,7 @@ import (
 )
 
 type Effects struct {
+	Widen     bool      `json:"widen"`
 	Bands     []float64 `json:"bands"`
 	Normalize bool      `json:"normalize"`
 	Speed     float64   `json:"speed"`
@@ -155,6 +156,9 @@ func (p *pipeline) Read(buf []float32) (int, error) {
 	}
 	if n > 0 {
 		samples := buf[:n]
+		if p.channels == 2 && p.fx.Widen {
+			widenStereo(samples)
+		}
 		if len(p.filters) > 0 || p.fx.Normalize || p.gain != 1 {
 			p.process(samples)
 		}
@@ -164,6 +168,16 @@ func (p *pipeline) Read(buf []float32) (int, error) {
 	}
 	return n, err
 }
+
+// Attenuate the shared signal while keeping stereo differences intact.
+func widenStereo(samples []float32) {
+	for i := 0; i+1 < len(samples); i += 2 {
+		center := (samples[i] + samples[i+1]) * .1
+		samples[i] -= center
+		samples[i+1] -= center
+	}
+}
+
 func (p *pipeline) process(samples []float32) {
 	var power float64
 	for i, v := range samples {
@@ -193,7 +207,13 @@ func (p *pipeline) process(samples []float32) {
 	step := (target - p.gain) * min(1, float64(len(samples))/float64(p.rate*p.channels)*2)
 	for i, x := range samples {
 		gain := p.gain + step*float64(i)/float64(len(samples))
-		samples[i] = float32(max(-1, min(1, float64(x)*gain)))
+		level := float64(x) * gain
+		// Round off EQ peaks above -1.4 dBFS without changing quieter samples.
+		if len(p.filters) > 0 && math.Abs(level) > .85 {
+			excess := math.Abs(level) - .85
+			level = math.Copysign(.85+.15*excess/(.15+excess), level)
+		}
+		samples[i] = float32(max(-1, min(1, level)))
 	}
 	p.gain += step
 	if !p.fx.Normalize && math.Abs(p.gain-1) < .0001 {

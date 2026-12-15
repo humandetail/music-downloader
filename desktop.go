@@ -20,6 +20,7 @@ type Desktop struct {
 	scanMu               sync.Mutex
 	service              *service
 	audio                engine
+	separation           *separation
 	unavailable          []string
 }
 type service struct {
@@ -207,6 +208,7 @@ func (d *Desktop) connectFolder(folder string) (*Connection, error) {
 	return info, nil
 }
 func (d *Desktop) close() {
+	d.CancelKaraoke()
 	d.scanMu.Lock()
 	defer d.scanMu.Unlock()
 	d.mu.Lock()

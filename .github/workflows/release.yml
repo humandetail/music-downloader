@@ -130,10 +130,11 @@ jobs:
             cat "Shengyu-$GITHUB_REF_NAME-$platform.sha256" >> SHA256SUMS.txt
           done
           sha256sum -c SHA256SUMS.txt
-          cat > notes.md <<'NOTES'
+          cat > notes.md <<NOTES
           请选择与你的电脑匹配的压缩包，升级前先退出旧版本。
           - Windows x64 需要 WebView2 Runtime，解压后运行 Shengyu.exe，未进行代码签名。
           - macOS 14 及以上，Apple Silicon 选择 arm64，Intel 选择 x86_64。应用使用临时签名，未经 Apple 公证。
+          - 声音面板提供十种均衡器预设和 3D 丽音。K 歌支持本地生成伴奏、缓存和切回原唱。安装包不含模型或 Python 环境，使用 K 歌前请按 [安装说明](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md#可选的本地-k-歌模型) 配置。普通播放无需安装。
           - SHA256SUMS.txt 提供三个压缩包的 SHA-256 校验值。
           NOTES
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "声屿 $GITHUB_REF_NAME" \

@@ -28,6 +28,7 @@ export interface Device {
 }
 
 export interface Effects {
+  widen: boolean;
   bands: number[];
   normalize: boolean;
   speed: number;
@@ -76,6 +77,7 @@ export interface Song {
 export const Desktop = {
   action: bind<[string], void>("Desktop.Action", (action: string) => [action]),
   audio: bind<[number, string, number], number>("Desktop.Audio", (id: number, action: string, value: number) => [id, action, value]),
+  cancelKaraoke: bind<[], void>("Desktop.CancelKaraoke", () => []),
   caption: bind<[string], void>("Desktop.Caption", (text: string) => [text]),
   connect: bind<[boolean], Connection | null>("Desktop.Connect", (choose: boolean) => [choose]),
   control: bind<[string, string], void>("Desktop.Control", (id: string, action: string) => [id, action]),
@@ -89,6 +91,11 @@ export const Desktop = {
   health: bind<[], Record<string, string>>("Desktop.Health", () => []),
   hide: bind<[string, boolean], void>("Desktop.Hide", (file: string, hide: boolean) => [file, hide]),
   jobs: bind<[], Job[]>("Desktop.Jobs", () => []),
+  /**
+   * Karaoke starts one job or reports its progress. The decoder and model run
+   * outside the playback lock. Only a completed WAV is visible to SwitchBacking.
+   */
+  karaoke: bind<[string], number>("Desktop.Karaoke", (file: string) => [file]),
   library: bind<[], Song[]>("Desktop.Library", () => []),
   /**
    * Directory mtimes detect additions, deletions and renames. In-place
@@ -106,6 +113,11 @@ export const Desktop = {
   publish: bind<[string, string, number, number, boolean], void>("Desktop.Publish", (title: string, artist: string, elapsed: number, duration: number, playing: boolean) => [title, artist, elapsed, duration, playing]),
   remember: bind<[string, string], void>("Desktop.Remember", (key: string, value: string) => [key, value]),
   search: bind<[string, string, string, number], Result[]>("Desktop.Search", (source: string, mode: string, query: string, page: number) => [source, mode, query, page]),
+  /**
+   * SwitchBacking keeps the queue identity and uses the device cursor rather
+   * than the last position polled by the UI. Open the new track before closing.
+   */
+  switchBacking: bind<[string, number, boolean], void>("Desktop.SwitchBacking", (file: string, id: number, backing: boolean) => [file, id, backing]),
   updateMini: bind<[string], void>("Desktop.UpdateMini", (state: string) => [state]),
   wave: bind<[string], number[]>("Desktop.Wave", (file: string) => [file]),
 } as const;

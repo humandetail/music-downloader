@@ -4,7 +4,7 @@
 
 ## 桌面客户端
 
-在 [GitHub Releases](https://github.com/humandetail/music-downloader/releases/latest) 下载系统对应的 ZIP，解压后打开应用。如果旧版还在菜单栏运行，先用 ⌘Q 退出。桌面版在 Go 进程中搜索、下载和读取音乐，无需 Python 或本地 HTTP 端口。macOS 14 及以上的 Intel 机型选 x86_64，Apple Silicon 选 arm64。Windows 10/11 x64 解压后运行 `Shengyu.exe`，需要 Microsoft Edge WebView2 Runtime。Windows 版跟随系统默认音频输出，快捷键用 Ctrl 替代 ⌘。
+在 [GitHub Releases](https://github.com/humandetail/music-downloader/releases/latest) 下载系统对应的 ZIP，解压后打开应用。如果旧版还在菜单栏运行，先用 ⌘Q 退出。桌面版在 Go 进程中搜索、下载和读取音乐，常规播放无需 Python 或本地 HTTP 端口。macOS 14 及以上的 Intel 机型选 x86_64，Apple Silicon 选 arm64。Windows 10/11 x64 解压后运行 `Shengyu.exe`，需要 Microsoft Edge WebView2 Runtime。Windows 版跟随系统默认音频输出，快捷键用 Ctrl 替代 ⌘。
 
 - 首次从项目内启动会使用现有的 `music` 目录。在其他位置首次启动默认使用 `~/Music/声屿`。
 - 在「本地曲库 → 切换曲库」选择包含 `songs`、`covers` 和 `lyrics` 的上层目录。新下载也会写到该目录，切换不会移动已有文件。搜索和下载结束或暂停下载后可切换。新目录读取失败时继续使用原曲库和队列。
@@ -16,6 +16,7 @@
 
 - v0.6.0 加强断点续传、切换曲库和播放状态保存。旧版数据库原地沿用。无法解析的播放进度、收藏歌单或偏好设置会保留在 SQLite 的 `settings` 表中，键名以 `recovery:` 开头。需要备份时，完全退出后复制 `player.sqlite3` 和音乐目录。
 - v1.0.0 减少空闲扫描和播放轮询。声音面板关闭时停止频谱计算。无均衡器增益且未启用自动音量时，原生音频跳过音效处理。
+- v1.1.0 提供十种均衡器预设，增加 3D 丽音和峰值压缩。K 歌支持本地生成伴奏、缓存及原唱切换，需单独安装模型。
 - 在主窗口按 ⌘F 定位曲库筛选，⌘K 定位在线搜索，⌘, 打开设置，Esc 收起当前面板。
 
 ### 搜索、下载与文件夹
@@ -38,6 +39,8 @@
 ### 声音、主题与智能歌单
 
 - 底栏波形按钮打开声音面板。可点击波形定位、观察频谱、选择十段均衡器预设或手动调节。自动均衡音量根据短时 RMS 平滑调节增益。倍速范围为 0.5–2 倍。原生解码的相邻歌曲在采样率和声道数一致、可预读下一首时支持无缝衔接或交叉淡化，其他情况按曲切换。WebKit 回退播放只支持倍速。输出设备选择会切换 macOS 系统默认输出，影响其他应用。
+- 「3D 丽音」在调整音色的同时拓宽立体声声场。声场拓宽仅对原生双声道播放生效。
+- 在声音面板点击「K 歌 · 切换伴奏」。首次使用在本机生成伴奏，可以继续听原唱或取消生成。完成后同一首歌按当前进度切换，可随时切回原唱。切歌后仅缓存结果。K 歌仅支持原生解码，分离结果可能有残留人声。
 - 底栏「词」打开置顶歌词，拖动文字可移动窗口。右上角的设置可调整歌词字号、列表密度、唱片插画、自动扫描、音源、音质和纯色主题。设置和音效自动保存在 SQLite 中。
 - 在「我的歌单」旁点「＋ → 新建智能歌单」。可组合歌手、专辑、格式、播放次数、添加时间、收藏和歌词条件，保存前显示符合全部条件的数量。选中智能歌单后可编辑或删除规则，删除歌单不影响音频文件。
 
@@ -45,7 +48,29 @@
 
 每次推送分支或创建、更新拉取请求时，Windows x64、macOS Intel 和 macOS Apple Silicon 三个原生环境并行执行类型检查、离线测试和打包。可在 Actions 对应运行的 Artifacts 中获取构建结果。
 
-确认目标提交通过检查后，创建并推送形如 `v1.0.1` 的正式版本标签。工作流从标签读取版本，写入设置页、macOS 应用信息和 Windows 版本资源。三个平台都通过校验后，发布任务复核 SHA-256 并上传三个 ZIP 和 `SHA256SUMS.txt` 到 GitHub Release。macOS 使用临时签名，Windows 未签名。
+确认目标提交通过检查后，创建并推送形如 `v1.1.0` 的正式版本标签。工作流从标签读取版本，写入设置页、macOS 应用信息和 Windows 版本资源。三个平台都通过校验后，发布任务复核 SHA-256 并上传三个 ZIP 和 `SHA256SUMS.txt` 到 GitHub Release。macOS 使用临时签名，Windows 未签名。
+
+### 可选的本地 K 歌模型
+
+桌面版内嵌分离脚本，模型和 Python 环境单独安装。使用 Python 3.12 和 [UVR MDX-Net Inst HQ 3](https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_3.onnx)。macOS 示例见下方。Windows 使用 `%APPDATA%\app.shengyu.player\karaoke`，解释器位于 `runner\Scripts\python.exe`。
+
+```bash
+root="$HOME/Library/Application Support/app.shengyu.player/karaoke"
+python3.12 -m venv "$root/runner"
+"$root/runner/bin/python" -m pip install "numpy>=2,<3" "onnxruntime==1.19.2"
+curl -fL https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_3.onnx -o "$root/inst-hq3.onnx"
+```
+
+Windows PowerShell 示例
+
+```powershell
+$root = Join-Path $env:APPDATA 'app.shengyu.player\karaoke'
+py -3.12 -m venv "$root\runner"
+& "$root\runner\Scripts\python.exe" -m pip install "numpy>=2,<3" "onnxruntime==1.19.2"
+Invoke-WebRequest -Uri 'https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_3.onnx' -OutFile "$root\inst-hq3.onnx"
+```
+
+脚本在推理前校验模型 SHA-256。伴奏以 44.1 kHz 双声道 WAV 缓存在系统缓存目录下的 `app.shengyu.player/inst-hq3`，每分钟约 10.6 MB。文件路径、大小或修改时间变化后会重新生成。退出程序后可以删除该缓存释放空间，原曲不会被修改。
 
 ### 从源码构建
 
