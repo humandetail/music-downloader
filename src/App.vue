@@ -7,6 +7,7 @@ import Smart from './Smart.vue'
 import {applyTheme,themes,type Theme} from './preferences'
 import Mixer from './Mixer.vue'
 import Lyrics from './Lyrics.vue'
+import {timedLines,coverColor,mediaTime,paintModes,type Paint,type PaintMode} from './lyricPaint'
 import Queue from './Queue.vue'
 import Icon from './Icon.vue'
 import Records from './Records.vue'
@@ -77,10 +78,14 @@ const compact=ref(false)
 const artwork=ref(true)
 const autoScan=ref(true)
 const textSize=ref(24)
+const isMac=navigator.platform.startsWith('Mac')
+const menuMode=ref('lyrics')
+const paintMode=ref<PaintMode>('theme')
+const albumColor=ref('')
 const settings=ref(false)
 const prefs=computed(()=>({
   theme:theme.value,compact:compact.value,artwork:artwork.value,
-  autoScan:autoScan.value,textSize:textSize.value,source:source.value,bitrate:bitrate.value,
+  autoScan:autoScan.value,menuMode:menuMode.value,paintMode:paintMode.value,textSize:textSize.value,source:source.value,bitrate:bitrate.value,
   effects:effects.value
 }))
 watch(theme,applyTheme,{immediate:true})
@@ -334,16 +339,19 @@ function submitList() {
   listForm.value = false
   notify('已创建歌单「'+name+'」')
 }
-const lines=shallowRef<[string,number|null][]>([])
+watch(()=>display.value?.cover,()=>{albumColor.value=''})
+const rawLines=shallowRef<[string,number|null][]>([])
+const lines=computed(()=>timedLines(rawLines.value,duration.value))
 watch([display,base],async ([song,url],_,cleanup)=>{
-  lines.value=[]
+  rawLines.value=[]
   if(!song?.lyrics||!url)return
   const controller=new AbortController()
   cleanup(()=>controller.abort())
   try{
     const response=await fetch(url+'/lyrics?name='+encodeURIComponent(song.file),{signal:controller.signal})
     if(!response.ok)throw Error()
-    lines.value=await response.json()
+    const rows=await response.json()
+    if(!controller.signal.aborted)rawLines.value=rows
   }catch{
     if(!controller.signal.aborted)notify('歌词读取失败')
   }
@@ -356,10 +364,33 @@ const activeLine=computed(()=>{
   }
   return i
 })
+const paint=shallowRef<Paint>()
+function syncPaint(){
+  const marks=lines.value[activeLine.value]?.[2]
+  const accent=themes[theme.value].accent
+  const colors=paintMode.value==='flow'?['#74dfff','#e494ff']:[paintMode.value==='album' && albumColor.value || accent]
+  paint.value=marks?.length ? {marks,at:time.value*1000,clock:Date.now(),rate:playing.value?effects.value.speed:0,colors} : undefined
+}
+watch([activeLine,lines,playing,()=>effects.value.speed,paintMode,albumColor,theme],syncPaint,{flush:'post'})
+// Correct seeks and clock drift without sending every playback poll to other windows.
+watch(time,position=>{
+  const p=paint.value
+  if(p && Math.abs(position*1000-mediaTime(p))>(p.rate?120:0))syncPaint()
+},{flush:'post'})
+const currentText=computed(()=>lines.value[activeLine.value]?.[0])
+if(isMac){
+  watch([menuMode,current,currentText,paint,playing],()=>{
+    const song=current.value
+    const title=song?.title??''
+    const line=menuMode.value==='lyrics' && song && currentText.value
+    const text=menuMode.value==='icon'?'':line||title
+    Desktop.menuBar(title,song?.artist??'',text,playing.value,line && paint.value?JSON.stringify(paint.value):'')
+  },{immediate:true,flush:'post'})
+}
 watch(floating,show=>Desktop.floating(show))
-watch([floating,activeLine,display,lines,theme,textSize],()=>{
-  if(floating.value)Desktop.caption(JSON.stringify({text:lines.value[activeLine.value]?.[0]??display.value?.title??'声屿',theme:theme.value,size:textSize.value}))
-})
+watch([floating,currentText,display,paint,theme,textSize],()=>{
+  if(floating.value)Desktop.caption(JSON.stringify({text:currentText.value||display.value?.title||'声屿',theme:theme.value,size:textSize.value,paint:paint.value}))
+},{flush:'post'})
 function syncMini() {
   const song = display.value
   Desktop.updateMini(JSON.stringify({
@@ -425,6 +456,8 @@ onMounted(async()=>{
       artwork.value=values.artwork
       autoScan.value=values.autoScan
       textSize.value=values.textSize
+      if(Object.hasOwn(paintModes,values.paintMode))paintMode.value=values.paintMode
+      if(['icon','title','lyrics'].includes(values.menuMode))menuMode.value=values.menuMode
       source.value=values.source
       bitrate.value=values.bitrate
       effects.value={...values.effects,widen:values.effects.widen===true}
@@ -581,11 +614,11 @@ onMounted(async()=>{
     </template>
   </main>
   <Smart v-if="draft" v-model="draft" :initial="previous" :count="matching(draft).length" @close="draft=undefined" @save="submitRule" @remove="deleteRule"/>
-  <Settings v-if="settings" v-model:theme="theme" v-model:compact="compact" v-model:artwork="artwork"
+  <Settings v-if="settings" v-model:paintMode="paintMode" :is-mac="isMac" v-model:menuMode="menuMode" v-model:theme="theme" v-model:compact="compact" v-model:artwork="artwork"
     v-model:autoScan="autoScan" v-model:textSize="textSize" v-model:source="source" v-model:bitrate="bitrate" :sources="sources"
     @close="settings=false" @directories="settings=false;manage=true" @sound="settings=false;mixer=true"/>
   <Mixer v-if="mixer" :backing="backing" :separation="separation" :switching="switching" @karaoke="toggleKaraoke" v-model="effects" :native="nativeAudio" :song="current" :bars="playing?bars:[]" :time="time" :duration="duration" @seek="seek" @close="mixer=false" @error="notify"/>
-  <Lyrics :lines="lines" :active="activeLine" v-if="lyrics && display" :song="display" :base="base" :time="time" :liked="data.likes.includes(display.file)"
+  <Lyrics :paint="paint" :lines="lines" :active="activeLine" v-if="lyrics && display" :song="display" :base="base" :time="time" :liked="data.likes.includes(display.file)"
     @close="lyrics=false" @like="like(display.file)" @seek="current ? seek($event) : playFromLyric($event)"/>
   <Queue v-if="drawer" :songs="queue" :current="current" :playing="playing" @close="drawer=false"
     @edit="editQueue" @play="current?.file===$event.file ? toggle() : play($event,queue)"/>
@@ -630,7 +663,8 @@ onMounted(async()=>{
   </div>
   <footer>
     <button class="track" title="展开或收起歌词" :disabled="!display" @click="lyrics=!lyrics">
-      <img v-if="display?.cover" class="cover" alt="" :src="base+'/covers?name='+encodeURIComponent(display.cover)">
+      <img v-if="display?.cover" :key="display.cover" class="cover" crossorigin="anonymous"
+        @load="albumColor=coverColor($event.target as HTMLImageElement)" @error="albumColor=''" alt="" :src="base+'/covers?name='+encodeURIComponent(display.cover)">
       <span v-else class="cover"><Icon name="note"/></span>
       <div><b>{{display?.title || '暂无歌曲'}}</b><small>{{display?.artist}}</small></div>
     </button>

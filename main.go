@@ -80,8 +80,8 @@ func (d *Desktop) ready() {
 		}
 	})
 	items := []*mygo.MenuItem{
-		{Label: "打开声屿", Click: func(*mygo.MenuItem, *mygo.Window) { d.Mini(false) }},
-		{Label: "迷你播放器", Click: func(*mygo.MenuItem, *mygo.Window) { d.Mini(true) }}, mygo.Separator(),
+		{ID: "open", Label: "打开声屿", Click: func(*mygo.MenuItem, *mygo.Window) { d.Mini(false) }},
+		{ID: "mini", Label: "迷你播放器", Click: func(*mygo.MenuItem, *mygo.Window) { d.Mini(true) }}, mygo.Separator(),
 	}
 	for _, binding := range []struct{ action, key, label string }{
 		{"prev", "Left", "上一首"}, {"toggle", "Space", "播放 / 暂停"}, {"next", "Right", "下一首"},
@@ -91,16 +91,10 @@ func (d *Desktop) ready() {
 			log.Println(shortcut, err)
 			d.unavailable = append(d.unavailable, shortcut)
 		}
-		items = append(items, &mygo.MenuItem{Label: binding.label, Click: func(*mygo.MenuItem, *mygo.Window) { d.Action(binding.action) }})
+		items = append(items, &mygo.MenuItem{ID: binding.action, Label: binding.label, Click: func(*mygo.MenuItem, *mygo.Window) { d.Action(binding.action) }})
 	}
 	items = append(items, mygo.Separator(), &mygo.MenuItem{Role: mygo.RoleQuit})
-	icon, _ := files.ReadFile("assets/icon.png")
-	tray, err := mygo.NewTray(mygo.TrayOptions{Icon: icon, ToolTip: "声屿", Menu: mygo.NewMenu(items)})
-	if err != nil {
-		log.Println(err)
-	} else {
-		mygo.App.OnWillQuit(func(*mygo.QuitEvent) { tray.Destroy() })
-	}
+	installTray(items)
 }
 
 func main() {

@@ -2,8 +2,10 @@
 import { ref, watch, useTemplateRef } from 'vue'
 import type { Song } from './player'
 import Icon from './Icon.vue'
+import SingingText from './SingingText.vue'
+import type {LyricLine, Paint} from './lyricPaint'
 
-const props = defineProps<{song:Song; base:string; time:number;lines:[string,number|null][];active:number; liked:boolean}>()
+const props = defineProps<{song:Song; base:string; time:number;lines:LyricLine[];paint?:Paint;active:number; liked:boolean}>()
 defineEmits<{close:[]; seek:[seconds:number]; like:[]}>()
 const panel = useTemplateRef('panel')
 const tone = ref('#30211e')
@@ -35,7 +37,10 @@ function tint(event: Event) {
     <p v-if="!lines.length" class="empty">暂无本地歌词</p>
     <div v-else ref="panel" class="verses">
       <button v-for="([text,stamp],index) in lines" :key="index" :class="{singing:active===index}"
-        :disabled="stamp===null" @click="stamp!==null && $emit('seek',stamp/1000)">{{text}}</button>
+        :disabled="stamp===null" @click="stamp!==null && $emit('seek',stamp/1000)">
+        <SingingText v-if="active===index && paint" :text="text" :paint="paint"/>
+        <template v-else>{{text}}</template>
+      </button>
     </div>
   </section>
 </template>

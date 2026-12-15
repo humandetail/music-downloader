@@ -104,6 +104,7 @@ export const Desktop = {
   libraryChanged: bind<[], boolean>("Desktop.LibraryChanged", () => []),
   /** A negative duration asks WebKit to handle formats outside MyGo's decoders. */
   load: bind<[string, number, number, number], number>("Desktop.Load", (file: string, id: number, position: number, volume: number) => [file, id, position, volume]),
+  menuBar: bind<[string, string, string, boolean, string], void>("Desktop.MenuBar", (title: string, artist: string, text: string, playing: boolean, paint: string) => [title, artist, text, playing, paint]),
   mini: bind<[boolean], void>("Desktop.Mini", (enable: boolean) => [enable]),
   output: bind<[number], void>("Desktop.Output", (id: number) => [id]),
   pin: bind<[boolean], void>("Desktop.Pin", (pin: boolean) => [pin]),

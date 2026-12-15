@@ -68,6 +68,7 @@ jobs:
           python -m unittest
           npm ci
           npm run build
+          node --experimental-strip-types --test tests/lyricPaint.mjs
           go vet ./...
           go test -count=1 ./...
       - name: Build Windows and check PE metadata
@@ -131,6 +132,9 @@ jobs:
           done
           sha256sum -c SHA256SUMS.txt
           cat > notes.md <<NOTES
+          macOS 菜单栏默认显示同步歌词。悬停可控制播放，点击可展开歌曲面板，右键可打开原菜单。
+          在「设置 → 歌词染色」选择主题色、专辑色或流光渐变。普通 LRC 按字数估算进度，增强 LRC 按行内时间标记同步。
+
           请选择与你的电脑匹配的压缩包，升级前先退出旧版本。
           - Windows x64 需要 WebView2 Runtime，解压后运行 Shengyu.exe，未进行代码签名。
           - macOS 14 及以上，Apple Silicon 选择 arm64，Intel 选择 x86_64。应用使用临时签名，未经 Apple 公证。

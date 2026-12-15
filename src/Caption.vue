@@ -1,20 +1,27 @@
 <script setup lang="ts">
-import {ref} from 'vue'
+import {ref,shallowRef} from 'vue'
+import SingingText from './SingingText.vue'
+import type {Paint} from './lyricPaint'
 import {events,Desktop} from './mygo'
 import {applyTheme} from './preferences'
 import Icon from './Icon.vue'
+const paint=shallowRef<Paint>()
 const text=ref('声屿')
 const size=ref(24)
 events.line.on(line=>{
   const state=JSON.parse(line)
   text.value=state.text
   size.value=state.size
+  paint.value=state.paint
   applyTheme(state.theme)
 })
 </script>
 <template>
   <div class="caption">
-    <b :style="{fontSize:size+'px'}">{{text}}</b>
+    <b :style="{fontSize:size+'px'}">
+      <SingingText v-if="paint" :key="text" :text="text" :paint="paint"/>
+      <template v-else>{{text}}</template>
+    </b>
     <button title="关闭桌面歌词" @click="Desktop.action('closeCaption')"><Icon name="close"/></button>
   </div>
 </template>
