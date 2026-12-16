@@ -6,6 +6,7 @@ import Settings from './Settings.vue'
 import Update from './Update.vue'
 import Smart from './Smart.vue'
 import {applyTheme,themes,type Theme} from './preferences'
+import VolumeKnob from './VolumeKnob.vue'
 import Mixer from './Mixer.vue'
 import Lyrics from './Lyrics.vue'
 import {timedLines,coverColor,mediaTime,paintModes,type Paint,type PaintMode} from './lyricPaint'
@@ -399,7 +400,7 @@ function syncMini() {
     theme:theme.value,title:song?.title, artist:song?.artist, playing:playing.value,
     cover:song?.cover ? base.value+'/covers?name='+encodeURIComponent(song.cover) : '',
     liked:song && data.value.likes.includes(song.file),
-    progress:duration.value ? time.value/duration.value*100 : 0
+    elapsed:clock(time.value),progress:duration.value ? time.value/duration.value*100 : 0
   }))
 }
 watch(section, () => { filter.value = ''; sort.value = '';group.value='' })
@@ -530,6 +531,7 @@ onMounted(async()=>{
         </div>
         <div class="actions">
           <input v-model="filter" type="search" placeholder="筛选曲库" title="筛选曲库 ⌘F">
+          <select v-model="group" aria-label="浏览方式"><option value="">所有分组</option><option value="artist">歌手</option><option value="album">专辑</option><option value="directory">文件夹</option></select>
           <select id="sort" v-model="sort" aria-label="排序">
             <option value="">最近添加</option><option value="title">按歌名</option><option value="artist">按歌手</option>
           </select>
@@ -539,9 +541,8 @@ onMounted(async()=>{
           </button>
         </div>
       </div>
-      <div class="browse">
+      <div v-if="rule || group || section==='missing' || section==='duplicate'" class="browse">
         <button v-if="rule" @click="openSmart(rule)">编辑规则</button>
-        <select v-model="group" aria-label="浏览方式"><option value="">所有分组</option><option value="artist">歌手</option><option value="album">专辑</option><option value="directory">文件夹</option></select>
         <select v-if="group" v-model="groupValue"><option value="">全部</option><option v-for="value in groups" :key="value">{{value}}</option></select>
         <button v-if="section==='missing'" :disabled="sending" @click="enqueue(rows.map(s=>s.file),true)">批量补全主目录资料</button>
         <small v-if="section==='duplicate'">同名同歌手 · 在更多菜单中隐藏</small>
@@ -664,12 +665,15 @@ onMounted(async()=>{
       <button @click="tags=undefined">取消</button><button class="primary" :disabled="!tags.title.trim()" @click="editTags(tags)">写入文件</button>
     </section>
   </div>
-  <footer>
+  <footer class="deck">
     <button class="track" title="展开或收起歌词" :disabled="!display" @click="lyrics=!lyrics">
       <img v-if="display?.cover" :key="display.cover" class="cover" crossorigin="anonymous"
         @load="albumColor=coverColor($event.target as HTMLImageElement)" @error="albumColor=''" alt="" :src="base+'/covers?name='+encodeURIComponent(display.cover)">
       <span v-else class="cover"><Icon name="note"/></span>
-      <div><b>{{display?.title || '暂无歌曲'}}</b><small>{{display?.artist}}</small></div>
+      <div class="readout"><b>{{display?.title || '暂无歌曲'}}</b><small>{{display?.artist}}</small></div>
+      <span v-if="playing && nativeAudio" class="meter" aria-hidden="true">
+        <i v-for="(level,i) in bars" :key="i" :style="{height:Math.max(1,Math.round(level*10))*10+'%'}"></i>
+      </span>
     </button>
     <div class="center">
       <div class="controls">
@@ -680,7 +684,7 @@ onMounted(async()=>{
         <button title="播放队列" :class="{liked:drawer}" @click="drawer=!drawer"><Icon name="queue"/></button>
       </div>
       <div class="progress">
-        {{clock(time)}}<input type="range" aria-label="播放进度" :disabled="!duration" :value="time" :max="duration" step=".1" @input="seek(($event.target as HTMLInputElement).valueAsNumber)">{{clock(duration)}}
+        {{clock(time)}}<input type="range" aria-label="播放进度" :style="{'--played':(duration?time/duration*100:0)+'%'}" :disabled="!duration" :value="time" :max="duration" step=".1" @input="seek(($event.target as HTMLInputElement).valueAsNumber)">{{clock(duration)}}
       </div>
     </div>
     <div class="volume">
@@ -688,7 +692,7 @@ onMounted(async()=>{
       <button title="桌面歌词" :class="{liked:floating}" @click="floating=!floating">词</button>
       <button title="迷你播放器" @click="Desktop.mini(true)"><Icon name="mini"/></button>
       <button title="静音" @click="sound(volume,!muted)"><Icon :name="muted || !volume?'mute':'volume'"/></button>
-      <input type="range" aria-label="音量" :value="volume" max="1" step=".01" @input="sound(($event.target as HTMLInputElement).valueAsNumber,false)">
+      <VolumeKnob :volume="volume" :muted="muted" @change="sound($event,false)"/>
     </div>
   </footer>
   <div v-if="status" id="toast" role="status">{{status}}</div>

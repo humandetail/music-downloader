@@ -246,7 +246,7 @@ export function usePlayer(notify: (message: string) => void, record: (file: stri
       window.clearTimeout(poll)
       const tick=async()=>{
         const requested=revision
-        const cursor = native ? await Desktop.cursor(id,mixer.value) : null
+        const cursor = native ? await Desktop.cursor(id,mixer.value || (!document.hidden && window.innerWidth > 1050)) : null
         if (run!==playback) return
         poll=window.setTimeout(tick,mixer.value?100:250)
         if(requested!==revision)return

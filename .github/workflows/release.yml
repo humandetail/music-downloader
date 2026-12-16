@@ -43,6 +43,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Check release signing configuration
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.platform == 'macOS-arm64'
+        env:
+          HAS_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY != '' }}
+          HAS_PRIVATE_KEY: ${{ secrets.UPDATE_PRIVATE_KEY != '' }}
+        run: |
+          if [[ "$HAS_PUBLIC_KEY" != true || "$HAS_PRIVATE_KEY" != true ]]; then
+            echo "::warning::Configure UPDATE_PUBLIC_KEY and UPDATE_PRIVATE_KEY before tagging a release."
+          fi
       - name: Set application version
         env:
           UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
@@ -148,14 +157,15 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           cat > notes.md <<NOTES
-          macOS 菜单栏默认显示同步歌词。悬停可控制播放，点击可展开歌曲面板，右键可打开原菜单。
-          在「设置 → 歌词染色」选择主题色、专辑色或流光渐变。普通 LRC 按字数估算进度，增强 LRC 按行内时间标记同步。
+          声屿换上 Hi-Fi 风格的主窗口和迷你播放器。音量旋钮支持拖动、滚轮和方向键调节。宽屏主窗口使用原生音频播放时可显示实时频谱。
+
+          本版首次支持在线更新。请手动安装本版，后续可在「设置 → 检查更新」中下载并校验新版本。安装时播放器会退出并自动重启。
 
           请选择与你的电脑匹配的压缩包，升级前先退出旧版本。
           - Windows x64 需要 WebView2 Runtime，解压后运行 Shengyu.exe，未进行代码签名。
           - macOS 14 及以上，Apple Silicon 选择 arm64，Intel 选择 x86_64。应用使用临时签名，未经 Apple 公证。
           - 声音面板提供十种均衡器预设和 3D 丽音。K 歌支持本地生成伴奏、缓存和切回原唱。安装包不含模型或 Python 环境，使用 K 歌前请按 [安装说明](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md#可选的本地-k-歌模型) 配置。普通播放无需安装。
-          - SHA256SUMS.txt 提供三个压缩包的 SHA-256 校验值。
+          - SHA256SUMS.txt 提供三个压缩包的 SHA-256 校验值，SHA256SUMS.txt.sig 为清单的 Ed25519 签名。
           NOTES
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "声屿 $GITHUB_REF_NAME" \
             --notes-file notes.md --generate-notes *.zip SHA256SUMS.txt SHA256SUMS.txt.sig

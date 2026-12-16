@@ -2,7 +2,7 @@
 import {themes,type Theme} from './preferences'
 import Icon from './Icon.vue'
 import {paintModes,type PaintMode} from './lyricPaint'
-const version=import.meta.env.VITE_VERSION || '1.2.0'
+const version=import.meta.env.VITE_VERSION || '1.3.0'
 const theme=defineModel<Theme>('theme',{required:true})
 const compact=defineModel<boolean>('compact',{required:true})
 const artwork=defineModel<boolean>('artwork',{required:true})
