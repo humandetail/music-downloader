@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -14,6 +15,7 @@ import (
 )
 
 type Desktop struct {
+	updating             atomic.Bool
 	main, mini, floating *mygo.Window
 	db                   *sql.DB
 	mu                   sync.Mutex

@@ -1,8 +1,5 @@
 /music/
 /node_modules/
 /dist/
-/src-tauri/target/
-/src-tauri/binaries/
 __pycache__/
-/src-tauri/gen/
 /build/

@@ -6,6 +6,7 @@
 
 在 [GitHub Releases](https://github.com/humandetail/music-downloader/releases/latest) 下载系统对应的 ZIP，解压后打开应用。如果旧版还在菜单栏运行，先用 ⌘Q 退出。桌面版在 Go 进程中搜索、下载和读取音乐，常规播放无需 Python 或本地 HTTP 端口。macOS 14 及以上的 Intel 机型选 x86_64，Apple Silicon 选 arm64。Windows 10/11 x64 解压后运行 `Shengyu.exe`，需要 Microsoft Edge WebView2 Runtime。Windows 版跟随系统默认音频输出，快捷键用 Ctrl 替代 ⌘。
 
+- 正式版每 24 小时自动检查一次 GitHub Releases。在「设置 → 检查更新」可随时检查，包括已跳过的版本。选择「立即更新」后可后台下载，校验通过后自动退出、替换并重启。请将应用放在可写目录中。
 - 首次从项目内启动会使用现有的 `music` 目录。在其他位置首次启动默认使用 `~/Music/声屿`。
 - 在「本地曲库 → 切换曲库」选择包含 `songs`、`covers` 和 `lyrics` 的上层目录。新下载也会写到该目录，切换不会移动已有文件。搜索和下载结束或暂停下载后可切换。新目录读取失败时继续使用原曲库和队列。
 - macOS 菜单栏默认显示实时歌词，无同步歌词时显示歌名。长句在播放时滚动。鼠标悬停可切歌或暂停，点击文字或图标展开歌曲信息和播放控制，右键打开原菜单。在「设置 → 菜单栏显示」可切换实时歌词、歌曲名或仅图标。仅图标模式点击后可控制播放。
@@ -53,6 +54,26 @@
 
 确认目标提交通过检查后，创建并推送形如 `v1.2.0` 的正式版本标签。工作流从标签读取版本，写入设置页、macOS 应用信息和 Windows 版本资源。三个平台都通过校验后，发布任务复核 SHA-256 并上传三个 ZIP 和 `SHA256SUMS.txt` 到 GitHub Release。macOS 使用临时签名，Windows 未签名。
 
+#### 首次配置在线更新
+
+在仓库外的安全目录使用 OpenSSL 3 生成一次 Ed25519 密钥对。妥善备份私钥，切勿提交到仓库。
+
+```sh
+umask 077
+openssl genpkey -algorithm ED25519 -out update-private.pem
+openssl pkey -in update-private.pem -pubout -outform DER | openssl base64 -A
+```
+
+在 GitHub 仓库 Settings → Secrets and variables → Actions 下配置两项。
+
+- Variables 中的 `UPDATE_PUBLIC_KEY` 填入第二条命令输出的单行 Base64。
+- Secrets 中的 `UPDATE_PRIVATE_KEY` 填入 PEM 文件完整内容，包含首尾标记。
+
+推送正式标签时，工作流将公钥与版本写入客户端，签署并验证 `SHA256SUMS.txt`，同时发布 `SHA256SUMS.txt.sig`。缺少密钥或密钥不匹配会阻止发布。客户端先验签，再按版本和架构校验 ZIP。此签名独立于系统代码签名。
+
+现有用户需手动安装首个内置公钥的正式版。后续版本沿用同一密钥，直接更换密钥会使旧客户端无法验签。本地开发构建仅支持检查更新。
+
+
 ### 可选的本地 K 歌模型
 
 桌面版内嵌分离脚本，模型和 Python 环境单独安装。使用 Python 3.12 和 [UVR MDX-Net Inst HQ 3](https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_3.onnx)。macOS 示例见下方。Windows 使用 `%APPDATA%\app.shengyu.player\karaoke`，解释器位于 `runner\Scripts\python.exe`。
@@ -88,7 +109,7 @@ Windows x64 安装 Go、Node.js、PowerShell 7 和 MinGW-w64，在 PATH 中提�
 
 Vue 前端由 Vite 构建。Go 内嵌 `dist` 并使用 MyGo v0.11.1 管理桌面窗口、音频、菜单和系统控制，SQLite 使用 go-sqlite3，构建时需要启用 cgo。桌面构建只打包 Go 可执行文件和应用资源。脚本对本机应用进行临时签名，不包含 Apple 公证。
 
-运行 `npm run build` 后可执行 `go test ./...` 和 `python3 -m unittest`。在可联网环境中，运行 `SY_ONLINE=1 go test -v -run TestOnline` 可在临时目录验证搜索、下载、自动入库和标签修改。用 `go test -race ./...` 检查并发问题，用 `go test -run "^$" -bench LibraryPolling -benchmem .` 对比 334 个临时文件的完整扫描和空闲检查。修改 Go 绑定接口后在项目根目录运行 `go run . --bindings` 更新 `src/mygo.ts`。旧 Tauri 产物保留在 `src-tauri/target/release/bundle/macos`，新构建不依赖 Rust。
+运行 `npm run build` 后可执行 `go test ./...` 和 `python3 -m unittest`。在可联网环境中，运行 `SY_ONLINE=1 go test -v -run TestOnline` 可在临时目录验证搜索、下载、自动入库和标签修改。用 `go test -race ./...` 检查并发问题，用 `go test -run "^$" -bench LibraryPolling -benchmem .` 对比 334 个临时文件的完整扫描和空闲检查。修改 Go 绑定接口后在项目根目录运行 `go run . --bindings` 更新 `src/mygo.ts`。
 
 ## 本地 Web 界面
 

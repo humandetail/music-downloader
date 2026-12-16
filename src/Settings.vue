@@ -13,7 +13,7 @@ const textSize=defineModel<number>('textSize',{required:true})
 const bitrate=defineModel<string>('bitrate',{required:true})
 const source=defineModel<string>('source',{required:true})
 defineProps<{isMac:boolean;sources:Record<string,string>}>()
-const emit=defineEmits<{close:[];directories:[];sound:[]}>()
+const emit=defineEmits<{check:[];close:[];directories:[];sound:[]}>()
 </script>
 <template>
   <div class="scrim modal" @click.self="emit('close')">
@@ -36,7 +36,8 @@ const emit=defineEmits<{close:[];directories:[];sound:[]}>()
       <label>音源<select v-model="source"><option v-for="(label,key) in sources" :value="key">{{label}}</option></select></label>
       <label>下载音质<select v-model="bitrate"><option v-for="rate in [128,192,320,740,999]" :value="String(rate)">{{rate>320?'无损 '+rate:rate+' kbps'}}</option></select></label>
       <label>自动扫描文件夹<input type="checkbox" v-model="autoScan"></label>
-      <div class="line"><button @click="emit('directories')">音乐文件夹</button><button @click="emit('sound')">声音设置</button><small>声屿 v{{version}}</small></div>
+      <div class="line"><button @click="emit('directories')">音乐文件夹</button><button @click="emit('sound')">声音设置</button></div>
+      <div class="line"><small>声屿 v{{version}}</small><button @click="emit('check')">检查更新</button></div>
     </section>
   </div>
 </template>

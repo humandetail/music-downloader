@@ -44,6 +44,11 @@ export interface Job {
   actual: string;
 }
 
+export interface Release {
+  tag_name: string;
+  body: string;
+}
+
 export interface Result {
   id: string;
   title: string;
@@ -79,6 +84,7 @@ export const Desktop = {
   audio: bind<[number, string, number], number>("Desktop.Audio", (id: number, action: string, value: number) => [id, action, value]),
   cancelKaraoke: bind<[], void>("Desktop.CancelKaraoke", () => []),
   caption: bind<[string], void>("Desktop.Caption", (text: string) => [text]),
+  checkUpdate: bind<[], Release>("Desktop.CheckUpdate", () => []),
   connect: bind<[boolean], Connection | null>("Desktop.Connect", (choose: boolean) => [choose]),
   control: bind<[string, string], void>("Desktop.Control", (id: string, action: string) => [id, action]),
   cursor: bind<[number, boolean], Cursor | null>("Desktop.Cursor", (id: number, metering: boolean) => [id, metering]),
@@ -90,6 +96,7 @@ export const Desktop = {
   floating: bind<[boolean], void>("Desktop.Floating", (show: boolean) => [show]),
   health: bind<[], Record<string, string>>("Desktop.Health", () => []),
   hide: bind<[string, boolean], void>("Desktop.Hide", (file: string, hide: boolean) => [file, hide]),
+  installUpdate: bind<[string], void>("Desktop.InstallUpdate", (tag: string) => [tag]),
   jobs: bind<[], Job[]>("Desktop.Jobs", () => []),
   /**
    * Karaoke starts one job or reports its progress. The decoder and model run
@@ -132,4 +139,5 @@ export const events = {
   miniState: event<string>("miniState"),
   line: event<string>("line"),
   ended: event<number>("ended"),
+  updateProgress: event<number>("updateProgress"),
 } as const;

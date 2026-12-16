@@ -3,6 +3,7 @@ import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { Desktop, events } from './mygo'
 import { useCollection, matchSongs, type SmartList } from './collection'
 import Settings from './Settings.vue'
+import Update from './Update.vue'
 import Smart from './Smart.vue'
 import {applyTheme,themes,type Theme} from './preferences'
 import Mixer from './Mixer.vue'
@@ -16,6 +17,7 @@ import { modes, usePlayer, type Song } from './player'
 import type { Result, Job } from './mygo'
 
 const sources:Record<string,string> = {auto:'自动选择',direct:'网易云直连',netease:'网易云 · GD',kuwo:'酷我 · GD',joox:'JOOX · GD'}
+const updater = ref<InstanceType<typeof Update>>()
 const source = ref('auto')
 const health = ref<Record<string,string>>({})
 const dirs = ref<string[]>([])
@@ -614,9 +616,10 @@ onMounted(async()=>{
     </template>
   </main>
   <Smart v-if="draft" v-model="draft" :initial="previous" :count="matching(draft).length" @close="draft=undefined" @save="submitRule" @remove="deleteRule"/>
-  <Settings v-if="settings" v-model:paintMode="paintMode" :is-mac="isMac" v-model:menuMode="menuMode" v-model:theme="theme" v-model:compact="compact" v-model:artwork="artwork"
+  <Settings @check="updater?.check()" v-if="settings" v-model:paintMode="paintMode" :is-mac="isMac" v-model:menuMode="menuMode" v-model:theme="theme" v-model:compact="compact" v-model:artwork="artwork"
     v-model:autoScan="autoScan" v-model:textSize="textSize" v-model:source="source" v-model:bitrate="bitrate" :sources="sources"
     @close="settings=false" @directories="settings=false;manage=true" @sound="settings=false;mixer=true"/>
+  <Update ref="updater"/>
   <Mixer v-if="mixer" :backing="backing" :separation="separation" :switching="switching" @karaoke="toggleKaraoke" v-model="effects" :native="nativeAudio" :song="current" :bars="playing?bars:[]" :time="time" :duration="duration" @seek="seek" @close="mixer=false" @error="notify"/>
   <Lyrics :paint="paint" :lines="lines" :active="activeLine" v-if="lyrics && display" :song="display" :base="base" :time="time" :liked="data.likes.includes(display.file)"
     @close="lyrics=false" @like="like(display.file)" @seek="current ? seek($event) : playFromLyric($event)"/>

@@ -44,6 +44,8 @@ jobs:
         with:
           python-version: '3.12'
       - name: Set application version
+        env:
+          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
         shell: python
         run: |
           import os, pathlib, plistlib, re
@@ -54,6 +56,11 @@ jobs:
               tag = os.environ['GITHUB_REF_NAME']
               if not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', tag):
                   raise ValueError('Expected a stable tag vMAJOR.MINOR.PATCH')
+              key = os.environ['UPDATE_PUBLIC_KEY']
+              if not re.fullmatch(r'MCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=', key):
+                  raise ValueError('Configure UPDATE_PUBLIC_KEY with the Ed25519 public key (base64 DER)')
+              pathlib.Path('release_config.go').write_text(
+                  f'package main\nfunc init() {{ currentTag = "{tag}"; updatePublicKey = "{key}" }}\n')
               version = tag[1:]
               info['CFBundleShortVersionString'] = version
               info['CFBundleVersion'] = str(10 + int(os.environ['GITHUB_RUN_NUMBER']))
@@ -121,16 +128,25 @@ jobs:
           pattern: desktop-*
           merge-multiple: true
           path: packages
+      - name: Sign release checksums
+        working-directory: packages
+        env:
+          UPDATE_PRIVATE_KEY: ${{ secrets.UPDATE_PRIVATE_KEY }}
+          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
+        run: |
+          for platform in Windows-x64 macOS-arm64 macOS-x86_64; do
+            cat "Shengyu-$GITHUB_REF_NAME-$platform.sha256" >> SHA256SUMS.txt
+          done
+          sha256sum -c SHA256SUMS.txt
+          printf '%s' "$UPDATE_PRIVATE_KEY" | openssl pkeyutl -sign -rawin -inkey /dev/stdin -in SHA256SUMS.txt -out SHA256SUMS.txt.sig
+          printf '%s' "$UPDATE_PUBLIC_KEY" | base64 -d > "$RUNNER_TEMP/update.der"
+          openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey "$RUNNER_TEMP/update.der" -in SHA256SUMS.txt -sigfile SHA256SUMS.txt.sig
       - name: Publish verified packages
         working-directory: packages
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          for platform in Windows-x64 macOS-arm64 macOS-x86_64; do
-            cat "Shengyu-$GITHUB_REF_NAME-$platform.sha256" >> SHA256SUMS.txt
-          done
-          sha256sum -c SHA256SUMS.txt
           cat > notes.md <<NOTES
           macOS 菜单栏默认显示同步歌词。悬停可控制播放，点击可展开歌曲面板，右键可打开原菜单。
           在「设置 → 歌词染色」选择主题色、专辑色或流光渐变。普通 LRC 按字数估算进度，增强 LRC 按行内时间标记同步。
@@ -142,4 +158,4 @@ jobs:
           - SHA256SUMS.txt 提供三个压缩包的 SHA-256 校验值。
           NOTES
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "声屿 $GITHUB_REF_NAME" \
-            --notes-file notes.md --generate-notes *.zip SHA256SUMS.txt
+            --notes-file notes.md --generate-notes *.zip SHA256SUMS.txt SHA256SUMS.txt.sig
