@@ -34,3 +34,8 @@ test('pause, double speed and backward seeks use the player clock',()=>{
   paint.clock=350
   assert.equal(cursor(paint.marks,mediaTime(paint,350)),0)
 })
+
+test('offset moves enhanced line and glyph times together',()=>{
+  const rows=[['<00:01.0>风<00:02.0>',1000],['plain',null]]
+  assert.deepEqual(timedLines(rows,10,-200),[['风',800,[800,1800]],['plain',null,[]]])
+})

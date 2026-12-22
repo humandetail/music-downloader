@@ -26,7 +26,8 @@ export function matchSongs(rule:SmartList,songs:Song[],likes:string[],history:Ma
     return song.artist.toLowerCase().includes(artist)&&song.album.toLowerCase().includes(album)
   })
 }
-interface Collection {
+export interface Collection {
+  offsets?: Record<string,number>
   smart:SmartList[]
   likes: string[]
   lists: Playlist[]
@@ -44,7 +45,10 @@ export function useCollection(notify: (text: string) => void) {
 
   function persist() {
     return Desktop.remember(key, JSON.stringify(data.value))
-      .catch(error => notify('曲库记录保存失败 ' + error))
+      .then(()=>true,error=>{
+        notify('曲库记录保存失败 ' + error)
+        return false
+      })
   }
 
   function like(file: string) {
@@ -96,5 +100,5 @@ export function useCollection(notify: (text: string) => void) {
     else list.files.splice(index, 1)
     persist()
   }
-  return { data, saveRule, removeRule, like, record, createList, membership, restoreCollection }
+  return { persist, data, saveRule, removeRule, like, record, createList, membership, restoreCollection }
 }

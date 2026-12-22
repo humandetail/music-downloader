@@ -83,14 +83,12 @@ func (d *Desktop) ready() {
 		{ID: "open", Label: "打开声屿", Click: func(*mygo.MenuItem, *mygo.Window) { d.Mini(false) }},
 		{ID: "mini", Label: "迷你播放器", Click: func(*mygo.MenuItem, *mygo.Window) { d.Mini(true) }}, mygo.Separator(),
 	}
-	for _, binding := range []struct{ action, key, label string }{
-		{"prev", "Left", "上一首"}, {"toggle", "Space", "播放 / 暂停"}, {"next", "Right", "下一首"},
+	d.registerKeys(d.Shortcuts())
+	mygo.Power.OnSuspend(func() { d.Action("suspend") })
+	mygo.Power.OnResume(func() { d.Action("resume") })
+	for _, binding := range []struct{ action, label string }{
+		{"prev", "上一首"}, {"toggle", "播放 / 暂停"}, {"next", "下一首"},
 	} {
-		shortcut := "Cmd+Ctrl+Alt+" + binding.key
-		if err := mygo.GlobalShortcut.Register(shortcut, func() { d.Action(binding.action) }); err != nil {
-			log.Println(shortcut, err)
-			d.unavailable = append(d.unavailable, shortcut)
-		}
 		items = append(items, &mygo.MenuItem{ID: binding.action, Label: binding.label, Click: func(*mygo.MenuItem, *mygo.Window) { d.Action(binding.action) }})
 	}
 	items = append(items, mygo.Separator(), &mygo.MenuItem{Role: mygo.RoleQuit})

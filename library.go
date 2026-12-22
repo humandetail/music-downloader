@@ -53,7 +53,7 @@ func (d *Desktop) Directory(remove string) ([]string, error) {
 	s := d.service
 	dirs := []string{}
 	for _, dir := range append([]string{filepath.Join(s.folder, "songs")}, s.dirs...) {
-		if add != "" && (dir == add || strings.HasPrefix(dir, add+"/") || strings.HasPrefix(add, dir+"/")) {
+		if add != "" && (dir == add || strings.HasPrefix(dir, add+string(filepath.Separator)) || strings.HasPrefix(add, dir+string(filepath.Separator))) {
 			return nil, errors.New("该目录与现有曲库重叠")
 		}
 		if dir != remove && dir != filepath.Join(s.folder, "songs") {

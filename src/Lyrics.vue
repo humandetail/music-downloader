@@ -7,6 +7,7 @@ import type {LyricLine, Paint} from './lyricPaint'
 
 const props = defineProps<{song:Song; base:string; time:number;lines:LyricLine[];paint?:Paint;active:number; liked:boolean}>()
 defineEmits<{close:[]; seek:[seconds:number]; like:[]}>()
+const offset=defineModel<number>('offset',{required:true})
 const panel = useTemplateRef('panel')
 const tone = ref('#30211e')
 watch(()=>props.active, index => {
@@ -33,11 +34,19 @@ function tint(event: Event) {
         <div><h2>{{song.title}}</h2><span>{{song.artist}}</span></div>
         <button :class="{liked}" title="喜欢" @click="$emit('like')"><Icon :name="liked?'liked':'heart'"/></button>
       </div>
+      <div class="timing">
+        <template v-if="lines.some(line=>line[1]!==null)">
+          <button @click="offset-=100">提前</button>
+          <button title="重置歌词时间" @click="offset=0">{{(offset/1000).toFixed(1)}} 秒</button>
+          <button @click="offset+=100">延后</button>
+        </template>
+        <slot/>
+      </div>
     </div>
     <p v-if="!lines.length" class="empty">暂无本地歌词</p>
     <div v-else ref="panel" class="verses">
       <button v-for="([text,stamp],index) in lines" :key="index" :class="{singing:active===index}"
-        :disabled="stamp===null" @click="stamp!==null && $emit('seek',stamp/1000)">
+        :disabled="stamp===null" @click="stamp!==null && $emit('seek',Math.max(0,stamp/1000))">
         <SingingText v-if="active===index && paint" :text="text" :paint="paint"/>
         <template v-else>{{text}}</template>
       </button>

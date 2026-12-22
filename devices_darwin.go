@@ -13,6 +13,12 @@ static AudioDeviceID currentOutput(void){
  AudioObjectGetPropertyData(kAudioObjectSystemObject,&output,0,NULL,&size,&device);
  return device;
 }
+static UInt32 currentSource(AudioDeviceID device){
+ AudioObjectPropertyAddress source={kAudioDevicePropertyDataSource,kAudioObjectPropertyScopeOutput,0};
+ UInt32 value=0,size=sizeof(value);
+ AudioObjectGetPropertyData(device,&source,0,NULL,&size,&value);
+ return value;
+}
 static OSStatus selectOutput(AudioDeviceID id){
  return AudioObjectSetPropertyData(kAudioObjectSystemObject,&output,0,NULL,sizeof(id),&id);
 }
@@ -41,8 +47,15 @@ static int deviceName(AudioDeviceID id,char *name,int length){
 import "C"
 import (
 	"errors"
+	"fmt"
 	"unsafe"
 )
+
+func outputID() uint32 { return uint32(C.currentOutput()) }
+func (d *Desktop) Route() string {
+	id := C.currentOutput()
+	return fmt.Sprintf("%d/%d", id, C.currentSource(id))
+}
 
 type Device struct {
 	ID      int    `json:"id"`

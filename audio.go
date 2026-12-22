@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-
 	"time"
 
 	"github.com/egoist/mygo"
@@ -13,8 +12,26 @@ import (
 	_ "github.com/egoist/mygo/audio/vorbis"
 )
 
+type OutputFailure struct {
+	ID      int    `json:"id"`
+	Message string `json:"message"`
+}
+
+var outputError = mygo.NewEvent[OutputFailure]("outputError")
+
+func (d *Desktop) PlaybackOutput(mode string) error {
+	if mode != "" && mode != "source" && mode != "exclusive" {
+		return errors.New("无效的输出模式")
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.audio.output = mode
+	return nil
+}
+
 type engine struct {
-	player  *audio.Player
+	player  playback
+	output  string
 	stream  *pipeline
 	fx      Effects
 	offset  float64
@@ -94,7 +111,7 @@ func (d *Desktop) SwitchBacking(file string, id int, backing bool) error {
 	d.audio.close()
 	d.startTrack(t, id, position, volume)
 	if playing {
-		d.audio.player.Play()
+		return d.audio.player.Play()
 	}
 	return nil
 }
@@ -102,9 +119,22 @@ func (d *Desktop) SwitchBacking(file string, id int, backing bool) error {
 func (d *Desktop) startTrack(t *track, id int, position, volume float64) float64 {
 	fx := d.audio.fx
 	stream := &pipeline{rate: t.SampleRate(), channels: t.Channels(), head: t, fx: fx, gain: 1, filters: equalizer(t.SampleRate(), fx.Bands)}
-	player := audio.NewPlayer(stream)
-	if fx.Speed > 0 {
-		player.SetSpeed(fx.Speed).SetPreservesPitch(fx.Speed != 1)
+	var player playback
+	if d.audio.output != "" {
+		player = &directPlayer{stream: stream, exclusive: d.audio.output == "exclusive", end: func(err error) {
+			if err != nil {
+				outputError.Emit(d.main, OutputFailure{id, err.Error()})
+				return
+			}
+			ended.Emit(d.main, id)
+		}}
+	} else {
+		shared := audio.NewPlayer(stream)
+		if fx.Speed > 0 {
+			shared.SetSpeed(fx.Speed).SetPreservesPitch(fx.Speed != 1)
+		}
+		shared.OnEnd(func() { ended.Emit(d.main, id) })
+		player = sharedPlayer{shared}
 	}
 	d.audio.stream = stream
 	d.audio.player = player
@@ -112,7 +142,7 @@ func (d *Desktop) startTrack(t *track, id int, position, volume float64) float64
 	if position > 0 && (t.Len() < 0 || position < t.duration()) {
 		player.Seek(seconds(position))
 	}
-	player.OnEnd(func() { ended.Emit(d.main, id) })
+
 	return t.duration()
 }
 func (d *Desktop) Audio(id int, action string, value float64) (float64, error) {
@@ -124,9 +154,7 @@ func (d *Desktop) Audio(id int, action string, value float64) (float64, error) {
 	}
 	switch action {
 	case "play":
-		p.Play()
-		if err := audio.Err(); err != nil {
-			p.Pause()
+		if err := p.Play(); err != nil {
 			return 0, err
 		}
 	case "pause":

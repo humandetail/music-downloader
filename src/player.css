@@ -9,7 +9,8 @@
 #toast {z-index:12}
 .lyrics {position:fixed;inset:0 0 var(--deck);z-index:4;display:grid;grid-template-columns:42% 1fr;gap:8vw;align-items:center;padding-inline:9vw;transition:background-color .35s}
 .back {position:absolute;top:26px;left:3vw;background:#ffffff12;border-radius:50%;width:42px;height:42px}
-.sleeve {width:min(100%,52vh);justify-self:center;min-width:0}
+.timing {display:flex;flex-wrap:wrap;justify-content:center;gap:12px;font-variant-numeric:tabular-nums}
+.sleeve {width:min(100%,46vh);justify-self:center;min-width:0}
 .sleeve img,.emptyCover {display:grid;place-items:center;width:100%;aspect-ratio:1;object-fit:cover;border-radius:18px;background:var(--hero);color:#241818}
 .emptyCover svg {width:32%;height:32%}
 .sleeve .line {flex-wrap:nowrap}

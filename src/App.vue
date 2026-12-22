@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { Desktop, events } from './mygo'
 import { useCollection, matchSongs, type SmartList } from './collection'
+import {readBackup} from './backup'
 import Settings from './Settings.vue'
 import Update from './Update.vue'
 import Smart from './Smart.vue'
@@ -59,7 +60,7 @@ function notify(message: string) {
   clearTimeout(toastTimer)
   toastTimer = window.setTimeout(() => status.value = '', 4500)
 }
-const {data,saveRule,removeRule,like,record,createList,membership,restoreCollection} = useCollection(notify)
+const {persist,data,saveRule,removeRule,like,record,createList,membership,restoreCollection} = useCollection(notify)
 const section = ref('all')
 const lyrics = ref(false)
 const floating = ref(false)
@@ -67,7 +68,7 @@ const drawer = ref(false)
 const editing = shallowRef<Song>()
 const listForm = ref(false)
 const listName = ref('')
-const {mixer,backing,separation,switching,toggleKaraoke,effects,bars,nativeAudio,queue,mode:playMode,cycle,insert,editQueue,library,folder,base,current,display,playing,time,duration,volume,muted,
+const {outputMode,changeOutput,sleep,power,mixer,backing,separation,switching,toggleKaraoke,effects,bars,nativeAudio,queue,mode:playMode,cycle,insert,editQueue,library,folder,base,current,display,playing,time,duration,volume,muted,
        play,toggle,step,shuffle,seek,sound,save,restore,reconcile} = usePlayer(notify,record)
 const connecting = ref(true)
 const startupError = ref('')
@@ -138,6 +139,19 @@ function deleteRule(){
   section.value='all'
   draft.value=undefined
 }
+const copies=shallowRef<string[][]>()
+const comparing=ref(false)
+watch(index,()=>copies.value=undefined)
+async function compareCopies(){
+  comparing.value=true
+  const source=index.value
+  try{
+    const result=await Desktop.copies()
+    if(source===index.value)copies.value=result
+  }catch(error){notify(String(error))}
+  finally{comparing.value=false}
+}
+const copyGroups=computed(()=>new Map(copies.value?.flatMap((group,i)=>group.map(file=>[file,i+1] as const))))
 const sectionSongs = computed(() => {
   if(rule.value)return matching(rule.value)
   if (section.value === 'all') return library.value
@@ -146,6 +160,10 @@ const sectionSongs = computed(() => {
   if (section.value === 'invalid') return index.value.filter(s=>s.invalid && !s.hidden)
   if (section.value === 'missing') return library.value.filter(s=>!s.cover || !s.lyrics)
   if (section.value === 'duplicate') {
+    if(copies.value){
+      const files=new Map(library.value.map(song=>[song.file,song]))
+      return copies.value.flat().map(file=>files.get(file)!).filter(Boolean)
+    }
     const counts=new Map<string,number>()
     for(const s of library.value){
       const key=s.title+' · '+s.artist
@@ -192,6 +210,47 @@ async function refresh(){
   applyIndex(songs)
   reconcile(library.value)
 }
+const pendingBackup=shallowRef<ReturnType<typeof readBackup>>()
+async function exportData(playlist:boolean){
+  const payload=playlist ? rows.value.map(song=>song.file) : {version:1,collection:data.value}
+  try{
+    if(await Desktop.exportRecords(playlist,JSON.stringify(payload)))notify('导出完成')
+  }catch(error){notify(String(error))}
+}
+async function importData(playlist:boolean){
+  try{
+    const result=await Desktop.importRecords(playlist)
+    if(!result)return
+    if(!playlist){
+      pendingBackup.value=readBackup(result.backup)
+      return
+    }
+    if(!result.files.length)return notify('歌单中没有当前曲库的歌曲')
+    let name=result.name.trim() || '导入歌单'
+    const names=new Set([...data.value.lists,...data.value.smart].map(item=>item.name))
+    for(let i=2;names.has(name);i++)name=result.name+' ('+i+')'
+    data.value.lists.push({name,files:result.files})
+    if(!await persist())return
+    section.value='list:'+name
+    manage.value=false
+    notify('已导入 '+result.files.length+' 首，未匹配 '+result.missing+' 首')
+  }catch(error){notify(String(error))}
+}
+async function restoreBackup(){
+  if(!pendingBackup.value)return
+  try{
+    const replacement=pendingBackup.value
+    const key='collection:'+folder.value
+    await Desktop.remember('beforeRestore:'+key,JSON.stringify(data.value))
+    await Desktop.remember(key,JSON.stringify(replacement))
+    if(key!=='collection:'+folder.value)return
+    data.value=replacement
+    section.value='all'
+    manage.value=false
+    notify('曲库记录已恢复')
+  }catch(error){notify(String(error))}
+}
+watch(manage,()=>pendingBackup.value=undefined)
 async function directory(remove=''){
   try{
     const paths=await Desktop.directory(remove)
@@ -330,6 +389,32 @@ function playFromLyric(position:number) {
   const songs = queue.value.length ? queue.value : library.value
   play(songs[0],songs,position)
 }
+const fetchingLyrics=ref('')
+const lyricRevision=ref(0)
+const confirmLyrics=ref(false)
+watch([display,listForm,lyrics],()=>confirmLyrics.value=false)
+async function downloadLyrics(song:Song){
+  if(fetchingLyrics.value)return
+  if(song.lyrics&&!confirmLyrics.value){
+    confirmLyrics.value=true
+    return
+  }
+  confirmLyrics.value=false
+  listForm.value=false
+  fetchingLyrics.value=song.file
+  try{
+    await Desktop.downloadLyrics(song.file,song.lyrics)
+    await refresh()
+    if(display.value?.file===song.file)lyricRevision.value++
+    notify('《'+song.title+'》歌词已保存')
+  }catch(error){notify('歌词下载失败 '+error)}
+  finally{fetchingLyrics.value=''}
+}
+function lyricAction(song:Song){
+  if(fetchingLyrics.value===song.file)return '正在下载歌词…'
+  if(!song.lyrics)return '下载歌词'
+  return confirmLyrics.value?'确认替换本地歌词':'重新下载歌词'
+}
 function openList(song?:Song) {
   editing.value = song
   listName.value = ''
@@ -344,8 +429,19 @@ function submitList() {
 }
 watch(()=>display.value?.cover,()=>{albumColor.value=''})
 const rawLines=shallowRef<[string,number|null][]>([])
-const lines=computed(()=>timedLines(rawLines.value,duration.value))
-watch([display,base],async ([song,url],_,cleanup)=>{
+const offset=computed({
+  get:()=>data.value.offsets?.[display.value?.file ?? ''] ?? 0,
+  set:(ms:number)=>{
+    if(!display.value)return
+    data.value.offsets ??= {}
+    const offsets=data.value.offsets
+    if(ms)offsets[display.value.file]=ms
+    else delete offsets[display.value.file]
+    persist()
+  }
+})
+const lines=computed(()=>timedLines(rawLines.value,duration.value,offset.value))
+watch([display,base,lyricRevision],async ([song,url],_,cleanup)=>{
   rawLines.value=[]
   if(!song?.lyrics||!url)return
   const controller=new AbortController()
@@ -406,6 +502,7 @@ function syncMini() {
 watch(section, () => { filter.value = ''; sort.value = '';group.value='' })
 watch([theme,display, playing, () => Math.floor(time.value), () => data.value.likes.includes(display.value?.file)],syncMini)
 events.transport.on(action => {
+  power(action)
   if(action==='closeCaption')floating.value=false
   if (action === 'sync') syncMini()
   if (action === 'like' && display.value) like(display.value.file)
@@ -507,7 +604,7 @@ onMounted(async()=>{
       <p>{{sectionSongs.length}} 首歌曲 <template v-if="section==='all'">· {{size}}</template></p>
       <div class="actions">
         <button :disabled="!rows.length || section==='invalid'" @click="play(rows[0],rows)"><Icon name="play"/>播放全部</button>
-        <button :disabled="!rows.length || section==='invalid'" title="随机播放" @click="shuffle(rows)"><Icon name="shuffle"/></button>
+        <button :disabled="!library.length" title="随机播放本地曲库" @click="shuffle()"><Icon name="shuffle"/></button>
       </div>
     </section>
     <template v-if="view==='library'">
@@ -545,7 +642,11 @@ onMounted(async()=>{
         <button v-if="rule" @click="openSmart(rule)">编辑规则</button>
         <select v-if="group" v-model="groupValue"><option value="">全部</option><option v-for="value in groups" :key="value">{{value}}</option></select>
         <button v-if="section==='missing'" :disabled="sending" @click="enqueue(rows.map(s=>s.file),true)">批量补全主目录资料</button>
-        <small v-if="section==='duplicate'">同名同歌手 · 在更多菜单中隐藏</small>
+        <template v-if="section==='duplicate'">
+          <button v-if="copies" @click="copies=undefined">按歌名和歌手查看</button>
+          <button v-else :disabled="comparing" @click="compareCopies">{{comparing?'正在比对…':'比对全库文件内容'}}</button>
+          <small>{{copies?copies.length+' 组内容完全相同':'同名同歌手'}} · 可在更多菜单中隐藏</small>
+        </template>
       </div>
       <div class="row head local"><span>#</span><span>歌曲</span><span>歌手</span><span>格式</span><span>{{['top','recent'].includes(section)?'播放次数':'大小'}}</span><span>操作</span></div>
       <div v-for="(song,index) in rows" :key="song.file" class="row local" :class="{playing:current?.file===song.file}">
@@ -553,7 +654,7 @@ onMounted(async()=>{
         <button class="track" :disabled="song.invalid" @click="playRow(song)">
           <img v-if="song.cover" loading="lazy" class="cover" alt="" :src="base+'/covers?name='+encodeURIComponent(song.cover)">
           <span v-else class="cover"><Icon name="note"/></span>
-          <div :title="song.directory"><b>{{song.title}}</b><small v-if="song.album || section==='duplicate'">{{section==='duplicate'?song.directory:song.album}}</small></div>
+          <div :title="song.directory"><b>{{song.title}}</b><small v-if="song.album || section==='duplicate'">{{section==='duplicate'?(copyGroups.has(song.file)?'第 '+copyGroups.get(song.file)+' 组 · ':'')+song.file:song.album}}</small></div>
         </button>
         <span>{{song.artist}}</span><span>{{song.file.split('.').pop()?.toUpperCase()}}</span>
         <span v-if="['top','recent'].includes(section)" :title="new Date(history.get(song.file)!.last).toLocaleString()">{{history.get(song.file)!.count}} 次</span>
@@ -617,13 +718,15 @@ onMounted(async()=>{
     </template>
   </main>
   <Smart v-if="draft" v-model="draft" :initial="previous" :count="matching(draft).length" @close="draft=undefined" @save="submitRule" @remove="deleteRule"/>
-  <Settings @check="updater?.check()" v-if="settings" v-model:paintMode="paintMode" :is-mac="isMac" v-model:menuMode="menuMode" v-model:theme="theme" v-model:compact="compact" v-model:artwork="artwork"
+  <Settings v-model:sleep="sleep" @check="updater?.check()" v-if="settings" v-model:paintMode="paintMode" :is-mac="isMac" v-model:menuMode="menuMode" v-model:theme="theme" v-model:compact="compact" v-model:artwork="artwork"
     v-model:autoScan="autoScan" v-model:textSize="textSize" v-model:source="source" v-model:bitrate="bitrate" :sources="sources"
     @close="settings=false" @directories="settings=false;manage=true" @sound="settings=false;mixer=true"/>
   <Update ref="updater"/>
-  <Mixer v-if="mixer" :backing="backing" :separation="separation" :switching="switching" @karaoke="toggleKaraoke" v-model="effects" :native="nativeAudio" :song="current" :bars="playing?bars:[]" :time="time" :duration="duration" @seek="seek" @close="mixer=false" @error="notify"/>
-  <Lyrics :paint="paint" :lines="lines" :active="activeLine" v-if="lyrics && display" :song="display" :base="base" :time="time" :liked="data.likes.includes(display.file)"
-    @close="lyrics=false" @like="like(display.file)" @seek="current ? seek($event) : playFromLyric($event)"/>
+  <Mixer v-if="mixer" :output-mode="outputMode" @output-mode="changeOutput" :backing="backing" :separation="separation" :switching="switching" @karaoke="toggleKaraoke" v-model="effects" :native="nativeAudio" :song="current" :bars="playing?bars:[]" :time="time" :duration="duration" @seek="seek" @close="mixer=false" @error="notify"/>
+  <Lyrics v-model:offset="offset" :paint="paint" :lines="lines" :active="activeLine" v-if="lyrics && display" :song="display" :base="base" :time="time" :liked="data.likes.includes(display.file)"
+    @close="lyrics=false" @like="like(display.file)" @seek="current ? seek($event) : playFromLyric($event)">
+    <button :disabled="!!fetchingLyrics" @click="downloadLyrics(display)">{{lyricAction(display)}}</button>
+  </Lyrics>
   <Queue v-if="drawer" :songs="queue" :current="current" :playing="playing" @close="drawer=false"
     @edit="editQueue" @play="current?.file===$event.file ? toggle() : play($event,queue)"/>
   <div v-if="listForm" class="scrim modal" @click.self="listForm=false">
@@ -632,6 +735,7 @@ onMounted(async()=>{
       <template v-if="editing">
         <button :disabled="editing.file===current?.file" @click="insert(editing,true);listForm=false"><Icon name="next"/>下一首播放</button>
         <button :disabled="editing.file===current?.file" @click="insert(editing,false);listForm=false"><Icon name="queue"/>加入队尾</button>
+        <button v-if="!editing.invalid" :disabled="!!fetchingLyrics" @click="downloadLyrics(editing)">{{lyricAction(editing)}}</button>
         <button @click="hide(editing)">{{editing.hidden?'恢复显示':'隐藏歌曲'}}</button>
         <button v-if="/\.(mp3|flac)$/i.test(editing.file)" @click="tags={...editing};listForm=false">编辑标签</button>
         <div class="lists">
@@ -649,11 +753,20 @@ onMounted(async()=>{
   </div>
   <div v-if="manage" class="scrim modal" @click.self="manage=false">
     <section class="picker">
-      <div class="line"><h2>音乐文件夹</h2><button @click="manage=false">关闭</button></div>
+      <div class="line"><h2>曲库管理</h2><button @click="manage=false">关闭</button></div>
+      <template v-if="pendingBackup">
+        <p>将替换当前曲库的收藏、歌单、播放记录和歌词偏移。备份中有 {{pendingBackup.likes.length}} 首收藏、{{pendingBackup.lists.length+pendingBackup.smart.length}} 个歌单、{{pendingBackup.history.length}} 条播放记录。</p>
+        <button @click="pendingBackup=undefined">取消</button>
+        <button class="primary" @click="restoreBackup">确认替换</button>
+      </template>
+      <template v-else>
       <p>{{folder}}/songs</p>
       <div v-for="dir in dirs" class="line"><small>{{dir}}</small><button @click="directory(dir)">移出曲库</button></div>
       <button class="primary" @click="directory()">添加文件夹</button>
       <button @click="refresh().then(()=>notify('已刷新曲库')).catch(e=>notify(String(e)))">重新扫描</button>
+      <div class="line"><button @click="importData(true)">导入歌单</button><button :disabled="!rows.length" @click="exportData(true)">导出当前列表</button></div>
+      <div class="line"><button @click="exportData(false)">备份曲库记录</button><button @click="importData(false)">恢复曲库记录</button></div>
+      </template>
     </section>
   </div>
   <div v-if="tags" class="scrim modal" @click.self="tags=undefined">

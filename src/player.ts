@@ -9,6 +9,8 @@ type Mode = keyof typeof modes
 
 interface Session {
   mode?: Mode
+  previous?: string[]
+  upcoming?: string[]
   original?: string[]
   queue: string[]
   file?: string
@@ -22,6 +24,20 @@ export function usePlayer(notify: (message: string) => void, record: (file: stri
   const effects = ref<Effects>({speed:1,fade:0,bands:Array(10).fill(0),normalize:false,widen:false})
   const mixer=ref(false)
   const bars = shallowRef<number[]>([])
+  const outputMode=ref('')
+  async function changeOutput(mode:string){
+    try{
+      await Desktop.playbackOutput(mode)
+      outputMode.value=mode
+      if(mode)effects.value.speed=1
+      if(current.value && native)await load(current.value,time.value,playing.value,counted)
+    }catch(error){notify(String(error))}
+  }
+  events.outputError.on(error=>{
+    if(error.id!==generation)return
+    if(playing.value)toggle()
+    notify(error.message)
+  })
   const nativeAudio = ref(false)
   watch(effects,settings=>{
     audio.playbackRate=settings.speed
@@ -39,7 +55,38 @@ export function usePlayer(notify: (message: string) => void, record: (file: stri
   const queue = shallowRef<Song[]>([])
   const display = computed(() => current.value ?? queue.value[0] ?? library.value[0])
   const mode = ref<Mode>('loop')
-  let original: Song[] = []
+  let previous: Song[] = []
+  let upcoming: Song[] = []
+  const sleep = ref(0)
+  let deadline = 0
+  let timeout = 0
+  function expire() {
+    suspended=false
+    sleep.value = 0
+    if (playing.value) toggle()
+    notify('定时播放已结束')
+  }
+  watch(sleep, minutes => {
+    window.clearTimeout(timeout)
+    deadline = minutes > 0 ? Date.now() + minutes * 60000 : 0
+    if (deadline) timeout = window.setTimeout(expire, minutes * 60000)
+  })
+  let route = ''
+  let suspended = false
+  async function power(action:string) {
+    if (action === 'suspend') {
+      suspended = playing.value
+      if (playing.value) toggle()
+    } else if (action === 'resume') {
+      const output=await Desktop.route()
+      if (deadline && Date.now() >= deadline) expire()
+      else if (suspended && !playing.value && output===route) toggle()
+      suspended = false
+    } else if (action === 'disconnect') {
+      suspended = false
+      if (playing.value) toggle()
+    }
+  }
   let counted = false
   let lastSaved = 0
 
@@ -48,7 +95,8 @@ export function usePlayer(notify: (message: string) => void, record: (file: stri
     if (!folder.value) return
     const session: Session = {
       mode: mode.value,
-      original: original.map(song => song.file),
+      previous: previous.map(song=>song.file),
+      upcoming: upcoming.map(song=>song.file),
       queue: queue.value.map(song => song.file),
       file: current.value?.file,
       position: time.value,
@@ -128,11 +176,11 @@ export function usePlayer(notify: (message: string) => void, record: (file: stri
   function prepare(){
     if(!native || !current.value)return
     const i=queue.value.findIndex(s=>s.file===current.value?.file)
-    const next=queue.value[i+1]??(mode.value==='loop'?queue.value[0]:undefined)
-    const file=mode.value==='one'||next===current.value?'':next?.file??''
+    const next=upcoming[0]??queue.value[i+1]??(mode.value==='loop'?queue.value[0]:undefined)
+    const file=sleep.value===-1||mode.value==='one'||mode.value==='shuffle'||next===current.value?'':next?.file??''
     Desktop.prepare(generation,file)
   }
-  watch([queue,mode],prepare)
+  watch([queue,mode,sleep],prepare)
 
   function reset() {
     backing.value=false
@@ -151,8 +199,9 @@ export function usePlayer(notify: (message: string) => void, record: (file: stri
     audio.load()
   }
 
-  async function load(song: Song, position = 0, autoplay = false) {
+  async function load(song: Song, position = 0, autoplay = false, alreadyCounted = false) {
     reset()
+    counted=alreadyCounted
     const id = generation
     current.value = song
     time.value = position
@@ -200,9 +249,12 @@ export function usePlayer(notify: (message: string) => void, record: (file: stri
     const files = new Map(songs.map(song => [song.file, song]))
     const resolve = (names: string[]) => names.map(file => files.get(file)).filter((song): song is Song => !!song)
     mode.value = saved.mode ?? 'loop'
-    queue.value = resolve(saved.queue)
-    original = resolve(saved.original ?? [])
-    const last = queue.value.find(song => song.file === saved.file)
+    queue.value = resolve(mode.value === 'shuffle' ? saved.original ?? saved.queue : saved.queue)
+    previous = resolve(saved.previous ?? [])
+    upcoming = resolve(saved.upcoming ?? [])
+    suspended = false
+    sleep.value = 0
+    const last = saved.file ? files.get(saved.file) : undefined
     if (last) load(last, saved.position)
     else {
       Desktop.load('',generation,0,0)
@@ -213,7 +265,8 @@ export function usePlayer(notify: (message: string) => void, record: (file: stri
   function reconcile(songs:Song[]){
     const available=new Map(songs.map(song=>[song.file,song]))
     const update=(items:Song[])=>items.map(song=>available.get(song.file)).filter((song):song is Song=>!!song)
-    original=update(original)
+    previous=update(previous)
+    upcoming=update(upcoming)
     const remaining=update(queue.value)
     if(current.value&&!available.has(current.value.file)){
       editQueue(remaining)
@@ -224,10 +277,13 @@ export function usePlayer(notify: (message: string) => void, record: (file: stri
   }
 
   function play(song: Song, songs: Song[], position = 0) {
-    if (songs !== queue.value) {
-      original = mode.value === 'shuffle' ? songs : []
-      queue.value = mode.value === 'shuffle' ? randomized(songs, song) : songs
+    if (mode.value === 'shuffle' && counted && current.value && current.value.file !== song.file) {
+      previous.push(current.value)
+      if (previous.length > 100) previous.shift()
     }
+    if(songs!==queue.value && songs!==library.value)upcoming=[]
+    upcoming = upcoming.filter(item => item.file !== song.file)
+    queue.value = songs
     load(song,position,true)
   }
 
@@ -235,6 +291,9 @@ export function usePlayer(notify: (message: string) => void, record: (file: stri
     const id = generation
     const run=++playback
     try {
+      const initialRoute=await Desktop.route()
+      if (run!==playback) return
+      route=initialRoute
       if (native) await Desktop.audio(id, 'play', 0)
       else await audio.play()
       if (run!==playback) return
@@ -244,7 +303,18 @@ export function usePlayer(notify: (message: string) => void, record: (file: stri
         counted = true
       }
       window.clearTimeout(poll)
+      let checkRouteAt=0
       const tick=async()=>{
+        const now=Date.now()
+        const output=now>=checkRouteAt ? await Desktop.route() : route
+        if(now>=checkRouteAt)checkRouteAt=now+250
+        if(run!==playback)return
+        if(route && output!==route){
+          power('disconnect')
+          notify('输出设备已更换，播放已暂停')
+          return
+        }
+        route=output
         const requested=revision
         const cursor = native ? await Desktop.cursor(id,mixer.value || (!document.hidden && window.innerWidth > 1050)) : null
         if (run!==playback) return
@@ -256,6 +326,7 @@ export function usePlayer(notify: (message: string) => void, record: (file: stri
           if(cursor.file!==current.value?.file){
             const song=queue.value.find(s=>s.file===cursor.file)
             if(song){
+              upcoming=upcoming.filter(item=>item.file!==song.file)
               backing.value=false
               current.value=song
               duration.value=cursor.duration
@@ -279,6 +350,7 @@ export function usePlayer(notify: (message: string) => void, record: (file: stri
   function toggle() {
     if (loading) return
     if (!current.value) {
+      if (mode.value === 'shuffle') return shuffle()
       const songs = queue.value.length ? queue.value : library.value
       if (songs.length) play(songs[0], songs)
     } else if (!playing.value) resume()
@@ -294,46 +366,42 @@ export function usePlayer(notify: (message: string) => void, record: (file: stri
   }
 
   function step(offset: number) {
+    if (offset > 0 && upcoming.length) {
+      play(upcoming[0], queue.value)
+      return
+    }
+    if (mode.value === 'shuffle') {
+      if (offset > 0) return shuffle()
+      const last = previous.pop()
+      if (last) {
+        if(!queue.value.some(song=>song.file===last.file))queue.value=library.value
+        load(last,0,true)
+      }
+      else notify('没有更早播放的歌曲')
+      return
+    }
     const songs = queue.value.length ? queue.value : library.value
     if (!songs.length) return
     const index = songs.findIndex(song => song.file === current.value?.file)
     let next = (index + offset + songs.length) % songs.length
     if (index < 0) next = offset > 0 ? 0 : songs.length - 1
-    if (mode.value === 'shuffle' && index === songs.length - 1 && offset > 0 && songs.length > 1) {
-      queue.value = randomized(songs, current.value)
-      play(queue.value[1], queue.value)
-      return
-    }
     play(songs[next], songs)
   }
 
-  function randomized(songs: Song[], first?: Song) {
-    const shuffled = songs.filter(song => song.file !== first?.file)
-    for (let i = shuffled.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1))
-      ;[shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]
-    }
-    if (first) shuffled.unshift(first)
-    return shuffled
-  }
-
-  function shuffle(songs: Song[]) {
+  function shuffle() {
+    const songs = library.value
+    if (!songs.length) return
     mode.value = 'shuffle'
-    original = songs
-    queue.value = randomized(songs)
-    play(queue.value[0], queue.value)
+    const currentIndex = songs.findIndex(song => song.file === current.value?.file)
+    const skipCurrent = currentIndex >= 0 && songs.length > 1
+    const index = Math.floor(Math.random() * (skipCurrent ? songs.length - 1 : songs.length))
+    play(songs[skipCurrent && index >= currentIndex ? index + 1 : index], songs)
   }
 
   function cycle() {
     const names = Object.keys(modes) as Mode[]
     const next = names[(names.indexOf(mode.value) + 1) % names.length]
-    if (next === 'shuffle') {
-      original = queue.value
-      queue.value = randomized(original, current.value)
-    } else if (mode.value === 'shuffle') {
-      queue.value = original
-      original = []
-    }
+    previous = []
     mode.value = next
     notify(modes[next])
     save()
@@ -341,12 +409,9 @@ export function usePlayer(notify: (message: string) => void, record: (file: stri
 
   function editQueue(songs: Song[]) {
     const index = queue.value.findIndex(song => song.file === current.value?.file)
+    const retained = new Set(songs.map(song=>song.file))
+    upcoming = upcoming.filter(song=>retained.has(song.file))
     queue.value = songs
-    if (mode.value === 'shuffle') {
-      const retained=new Set(songs.map(song=>song.file))
-      const known=new Set(original.map(song=>song.file))
-      original=[...original.filter(song=>retained.has(song.file)),...songs.filter(song=>!known.has(song.file))]
-    }
     if (index >= 0 && !songs.some(song => song.file === current.value?.file)) {
       if (songs.length) {
         load(songs[index % songs.length],0,playing.value)
@@ -365,6 +430,8 @@ export function usePlayer(notify: (message: string) => void, record: (file: stri
     if (current.value?.file === song.file) return
     const songs = queue.value.filter(item => item.file !== song.file)
     const index = songs.findIndex(item => item.file === current.value?.file)
+    upcoming = upcoming.filter(item=>item.file!==song.file)
+    if (next && current.value) upcoming.unshift(song)
     songs.splice(next ? index + 1 : songs.length, 0, song)
     editQueue(songs)
     notify(next ? '已设为下一首' : '已加入播放队列')
@@ -396,11 +463,17 @@ export function usePlayer(notify: (message: string) => void, record: (file: stri
     playback++
     window.clearTimeout(poll)
     playing.value = false
-    counted = false
-    if (mode.value === 'one') {
+    if (sleep.value === -1) {
+      sleep.value = 0
+      counted = false
+      seek(0)
+    } else if (upcoming.length) step(1)
+    else if (mode.value === 'one') {
+      counted = false
       seek(0)
       resume()
     } else if (mode.value === 'order' && queue.value.at(-1)?.file === current.value?.file) {
+      counted = false
       seek(0)
     } else step(1)
   }
@@ -408,6 +481,6 @@ export function usePlayer(notify: (message: string) => void, record: (file: stri
   events.ended.on(id => { if (id === generation) finish() })
   events.scrub.on(seek)
   document.addEventListener('visibilitychange', () => { if (document.hidden) save() })
-  return { mixer, backing, separation, switching, toggleKaraoke, effects, bars, nativeAudio, library, folder, base, current, display, playing, time, duration, volume, muted,
+  return { outputMode, changeOutput, sleep, power, mixer, backing, separation, switching, toggleKaraoke, effects, bars, nativeAudio, library, folder, base, current, display, playing, time, duration, volume, muted,
     queue, mode, cycle, insert, editQueue, play, toggle, step, shuffle, seek, sound, save, restore, reconcile }
 }

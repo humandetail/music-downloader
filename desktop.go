@@ -24,6 +24,7 @@ type Desktop struct {
 	audio                engine
 	separation           *separation
 	unavailable          []string
+	keysMu               sync.Mutex
 }
 type service struct {
 	folder  string
@@ -132,19 +133,23 @@ func (d *Desktop) connectFolder(folder string) (*Connection, error) {
 			return nil, err
 		}
 	}
+	d.keysMu.Lock()
 	info := &Connection{Folder: folder, Dirs: next.dirs, Unavailable: d.unavailable, Recovered: []string{}}
+	d.keysMu.Unlock()
 	var session struct {
-		Queue    []string
-		Original []string
-		Volume   *float64
-		Position float64
-		Muted    bool
-		Mode     string
-		File     string
+		Queue              []string
+		Original           []string
+		Previous, Upcoming []string
+		Volume             *float64
+		Position           float64
+		Muted              bool
+		Mode               string
+		File               string
 	}
 	var collection struct {
-		Likes []string
-		Lists []struct {
+		Offsets map[string]int
+		Likes   []string
+		Lists   []struct {
 			Name  string
 			Files []string
 		}

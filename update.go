@@ -24,7 +24,7 @@ import (
 )
 
 // Release builds set both values in CI. Local builds can check but cannot install.
-var currentTag = "v1.3.0"
+var currentTag = "v1.4.0"
 var updatePublicKey string
 var updateProgress = mygo.NewEvent[int]("updateProgress")
 

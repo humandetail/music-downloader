@@ -35,6 +35,13 @@ export interface Effects {
   fade: number;
 }
 
+export interface Imported {
+  name: string;
+  files: string[];
+  missing: number;
+  backup: string;
+}
+
 export interface Job {
   song: Result;
   bitrate: string;
@@ -42,6 +49,11 @@ export interface Job {
   message: string;
   repair: boolean;
   actual: string;
+}
+
+export interface OutputFailure {
+  id: number;
+  message: string;
 }
 
 export interface Release {
@@ -87,15 +99,20 @@ export const Desktop = {
   checkUpdate: bind<[], Release>("Desktop.CheckUpdate", () => []),
   connect: bind<[boolean], Connection | null>("Desktop.Connect", (choose: boolean) => [choose]),
   control: bind<[string, string], void>("Desktop.Control", (id: string, action: string) => [id, action]),
+  /** Compare only equal-size candidates. Scans replace the media map atomically. */
+  copies: bind<[], string[][]>("Desktop.Copies", () => []),
   cursor: bind<[number, boolean], Cursor | null>("Desktop.Cursor", (id: number, metering: boolean) => [id, metering]),
   devices: bind<[], Device[]>("Desktop.Devices", () => []),
   directory: bind<[string], string[]>("Desktop.Directory", (remove: string) => [remove]),
+  downloadLyrics: bind<[string, boolean], void>("Desktop.DownloadLyrics", (file: string, replace: boolean) => [file, replace]),
   edit: bind<[string, string, string, string], void>("Desktop.Edit", (file: string, title: string, artist: string, album: string) => [file, title, artist, album]),
   effects: bind<[Effects], void>("Desktop.Effects", (settings: Effects) => [settings]),
   enqueue: bind<[Result[], string, string[]], number>("Desktop.Enqueue", (songs: Result[], rate: string, repair: string[]) => [songs, rate, repair]),
+  exportRecords: bind<[boolean, string], boolean>("Desktop.ExportRecords", (playlist: boolean, payload: string) => [playlist, payload]),
   floating: bind<[boolean], void>("Desktop.Floating", (show: boolean) => [show]),
   health: bind<[], Record<string, string>>("Desktop.Health", () => []),
   hide: bind<[string, boolean], void>("Desktop.Hide", (file: string, hide: boolean) => [file, hide]),
+  importRecords: bind<[boolean], Imported | null>("Desktop.ImportRecords", (playlist: boolean) => [playlist]),
   installUpdate: bind<[string], void>("Desktop.InstallUpdate", (tag: string) => [tag]),
   jobs: bind<[], Job[]>("Desktop.Jobs", () => []),
   /**
@@ -115,12 +132,16 @@ export const Desktop = {
   mini: bind<[boolean], void>("Desktop.Mini", (enable: boolean) => [enable]),
   output: bind<[number], void>("Desktop.Output", (id: number) => [id]),
   pin: bind<[boolean], void>("Desktop.Pin", (pin: boolean) => [pin]),
+  playbackOutput: bind<[string], void>("Desktop.PlaybackOutput", (mode: string) => [mode]),
   preferences: bind<[], string>("Desktop.Preferences", () => []),
   prepare: bind<[number, string], void>("Desktop.Prepare", (id: number, file: string) => [id, file]),
   preview: bind<[Result], string>("Desktop.Preview", (song: Result) => [song]),
   publish: bind<[string, string, number, number, boolean], void>("Desktop.Publish", (title: string, artist: string, elapsed: number, duration: number, playing: boolean) => [title, artist, elapsed, duration, playing]),
   remember: bind<[string, string], void>("Desktop.Remember", (key: string, value: string) => [key, value]),
+  route: bind<[], string>("Desktop.Route", () => []),
   search: bind<[string, string, string, number], Result[]>("Desktop.Search", (source: string, mode: string, query: string, page: number) => [source, mode, query, page]),
+  setShortcuts: bind<[string[]], void>("Desktop.SetShortcuts", (keys: string[]) => [keys]),
+  shortcuts: bind<[], string[]>("Desktop.Shortcuts", () => []),
   /**
    * SwitchBacking keeps the queue identity and uses the device cursor rather
    * than the last position polled by the UI. Open the new track before closing.
@@ -134,6 +155,7 @@ export const Desktop = {
 
 /** Events sent by the Go side. Subscribe with `events.name.on(listener)`. */
 export const events = {
+  outputError: event<OutputFailure>("outputError"),
   transport: event<string>("transport"),
   scrub: event<number>("scrub"),
   miniState: event<string>("miniState"),

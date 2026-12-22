@@ -202,3 +202,89 @@ func TestInterruptedDownloadResumes(t *testing.T) {
 		t.Fatal("resume mismatch")
 	}
 }
+
+type lyricTransport func(*http.Request) (*http.Response, error)
+
+func (f lyricTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestDownloadLyrics(t *testing.T) {
+	dir := t.TempDir()
+	d := Desktop{}
+	if err := d.openDB(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer d.close()
+	if _, err := d.connectFolder(dir); err != nil {
+		t.Fatal(err)
+	}
+	other := t.TempDir()
+	d.service.dirs = []string{other}
+	for _, folder := range []string{filepath.Join(dir, "songs"), other} {
+		if err := os.WriteFile(filepath.Join(folder, "歌 - 人.wav"), []byte("audio"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := d.Library(); err != nil {
+		t.Fatal(err)
+	}
+	q := d.service.queue
+	q.jobs = []Job{{State: "done", Song: Result{Title: "歌", Artist: "人", Stem: "歌 - 人", Source: "direct", Lyric: "42"}}}
+	old := client
+	defer func() { client = old }()
+	lyric := "原词"
+	wantID := "42"
+	client = &http.Client{Transport: lyricTransport(func(r *http.Request) (*http.Response, error) {
+		body := ""
+		switch r.URL.Path {
+		case "/api/search/get/web":
+			if wantID == "42" {
+				t.Fatal("ignored saved track ID")
+			}
+			body = `{"result":{"songs":[{"name":"歌","artists":[{"name":"人"}],"id":43}]}}`
+		case "/api/song/lyric":
+			if r.URL.Query().Get("id") != wantID {
+				t.Fatal(r.URL)
+			}
+			body = `{"lrc":{"lyric":"` + lyric + `"}}`
+		default:
+			t.Fatal(r.URL)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}
+	name := "歌 - 人.wav"
+	check := func(path, want string) {
+		t.Helper()
+		b, err := os.ReadFile(path)
+		if err != nil || string(b) != want {
+			t.Fatal(path, string(b), err)
+		}
+	}
+	path := filepath.Join(dir, "lyrics", "歌 - 人.lrc")
+	if err := d.DownloadLyrics(name, false); err != nil {
+		t.Fatal(err)
+	}
+	check(path, "原词")
+	lyric = " "
+	if d.DownloadLyrics(name, true) == nil {
+		t.Fatal("accepted empty lyrics")
+	}
+	check(path, "原词")
+	lyric = "新词"
+	if d.DownloadLyrics(name, false) == nil {
+		t.Fatal("overwrote without confirmation")
+	}
+	if err := d.DownloadLyrics(name, true); err != nil {
+		t.Fatal(err)
+	}
+	check(path, "新词")
+	check(filepath.Join(dir, "songs", name), "audio")
+	wantID = "43"
+	if err := d.DownloadLyrics(filepath.Join(other, name), false); err != nil {
+		t.Fatal(err)
+	}
+	check(filepath.Join(other, "歌 - 人.lrc"), "新词")
+	songs, err := d.Library()
+	if err != nil || len(songs) != 2 || !songs[0].Lyrics || !songs[1].Lyrics {
+		t.Fatal(songs, err)
+	}
+}

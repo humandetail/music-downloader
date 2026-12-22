@@ -10,7 +10,7 @@ export function letters(text:string) {
 
 // Enhanced LRC marks the start of a word or the end of the last word.
 // Interpolate the glyphs between explicit timestamps, including ordinary LRC.
-export function timedLines(rows:[string,number|null][], duration:number):LyricLine[] {
+export function timedLines(rows:[string,number|null][], duration:number, offset=0):LyricLine[] {
   return rows.map(([raw,start],index)=>{
     if(start===null)return [raw,null,[]]
     const anchors = new Map<number,number>([[0,start]])
@@ -26,7 +26,7 @@ export function timedLines(rows:[string,number|null][], duration:number):LyricLi
     }
     text+=raw.slice(from)
     const count=letters(text).length
-    if(!count)return [text,start,[]]
+    if(!count)return [text,start+offset,[]]
     const next=rows[index+1]?.[1]??duration*1000
     const end=next>last ? Math.min(next,last+Math.max(4000,count*500)) : last+Math.max(1000,count*280)
     if(!anchors.has(count))anchors.set(count,end)
@@ -37,7 +37,7 @@ export function timedLines(rows:[string,number|null][], duration:number):LyricLi
       marks.push(stamp)
       pos=stop
     }
-    return [text,start,marks]
+    return [text,start+offset,offset ? marks.map(mark=>mark+offset) : marks]
   })
 }
 

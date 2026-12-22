@@ -2,8 +2,8 @@
 import {ref,watch,onMounted} from 'vue'
 import {Desktop,type Device,type Song,type Effects} from './mygo'
 import Icon from './Icon.vue'
-const props=defineProps<{song?:Song;native:boolean;backing:boolean;separation?:{title:string;progress:number};switching:boolean;bars:number[];time:number;duration:number}>()
-const emit=defineEmits<{close:[];karaoke:[];seek:[number];error:[string]}>()
+const props=defineProps<{outputMode:string;song?:Song;native:boolean;backing:boolean;separation?:{title:string;progress:number};switching:boolean;bars:number[];time:number;duration:number}>()
+const emit=defineEmits<{outputMode:[mode:string];close:[];karaoke:[];seek:[number];error:[string]}>()
 const fx=defineModel<Effects>({required:true})
 const bands=['31','62','125','250','500','1k','2k','4k','8k','16k']
 const widePreset='3D 丽音'
@@ -77,9 +77,17 @@ watch(()=>[props.song,props.native],async()=>{
       </div>
       <div class="line">
         <label><input type="checkbox" v-model="fx.normalize"> 自动均衡音量</label>
-        <label>倍速 <select v-model.number="fx.speed"><option v-for="speed in [0.5,0.75,1,1.25,1.5,1.75,2]" :value="speed">{{speed}}×</option></select></label>
+        <label>倍速 <select :disabled="!!outputMode" v-model.number="fx.speed"><option v-for="speed in [0.5,0.75,1,1.25,1.5,1.75,2]" :value="speed">{{speed}}×</option></select></label>
         <label>切歌 <select v-model.number="fx.fade"><option :value="0">无缝</option><option v-for="n in [1,2,3,5,8]" :value="n">淡化 {{n}} 秒</option></select></label>
       </div>
+      <label class="line">原生播放输出
+        <select :value="outputMode" @change="emit('outputMode',($event.target as HTMLSelectElement).value)">
+          <option value="">共享混音</option>
+          <option value="source">原采样率</option>
+          <option value="exclusive">独占 · 原采样率</option>
+        </select>
+      </label>
+      <small>原采样率仅支持 1×，可能更改设备采样率。独占会影响其他应用发声。</small>
       <div class="line"><small>系统输出 · 影响所有应用</small>
         <select aria-label="系统输出" :value="devices.find(d=>d.current)?.id" @change="output">
           <option v-for="device in devices" :value="device.id">{{device.name}}</option>

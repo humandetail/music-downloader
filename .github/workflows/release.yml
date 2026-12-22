@@ -84,7 +84,7 @@ jobs:
           python -m unittest
           npm ci
           npm run build
-          node --experimental-strip-types --test tests/lyricPaint.mjs
+          node --experimental-strip-types --test tests/*.mjs
           go vet ./...
           go test -count=1 ./...
       - name: Build Windows and check PE metadata
@@ -157,9 +157,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           cat > notes.md <<NOTES
-          声屿换上 Hi-Fi 风格的主窗口和迷你播放器。音量旋钮支持拖动、滚轮和方向键调节。宽屏主窗口使用原生音频播放时可显示实时频谱。
+          - 歌词页和歌曲菜单支持单独下载或替换歌词，保留音频文件。歌词时间可按歌曲微调。
+          - 随机播放每次从本地曲库选歌，支持回到上一首、临时插播和定时停止。
+          - 曲库管理支持 M3U8 歌单导入导出、JSON 记录备份恢复和重复文件内容比对。
+          - 可自定义全局快捷键。检测到系统输出变化时暂停，休眠唤醒后按原播放状态恢复。
+          - 声音面板新增原采样率和独占输出，默认仍使用共享混音。设备支持情况因硬件而异，独占会影响其他应用发声。
 
-          本版首次支持在线更新。请手动安装本版，后续可在「设置 → 检查更新」中下载并校验新版本。安装时播放器会退出并自动重启。
+          旧版未配置更新验签公钥时，请手动安装本版。
 
           请选择与你的电脑匹配的压缩包，升级前先退出旧版本。
           - Windows x64 需要 WebView2 Runtime，解压后运行 Shengyu.exe，未进行代码签名。

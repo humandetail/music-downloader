@@ -232,10 +232,7 @@ func (q *downloads) progress(msg string) {
 func (q *downloads) run(ctx context.Context, j Job) (string, error) {
 	song := j.Song
 	if j.Repair {
-		found, err := matchTrack(ctx, song, "direct")
-		if err != nil {
-			found, err = matchTrack(ctx, song, "netease")
-		}
+		found, err := matchLocalTrack(ctx, song)
 		if err != nil {
 			return "", err
 		}
@@ -366,24 +363,9 @@ func (q *downloads) extras(ctx context.Context, s Result) error {
 	}
 	lyric := filepath.Join(q.folder, "lyrics", s.Stem+".lrc")
 	if _, err := os.Stat(lyric); os.IsNotExist(err) {
-		var result struct {
-			Lyric string
-			Lrc   struct{ Lyric string }
-		}
-		kind := "lyric"
-		if s.Source == "direct" {
-			kind = "song/lyric"
-		}
-		err = api(ctx, s.Source, kind, s.Lyric, url.Values{"lv": {"-1"}}, &result)
-		if result.Lyric == "" {
-			result.Lyric = result.Lrc.Lyric
-		}
+		text, err := fetchLyrics(ctx, s)
 		if err == nil {
-			if result.Lyric == "" {
-				err = errors.New("缺少歌词")
-			} else {
-				err = saveExtra(lyric, []byte(result.Lyric))
-			}
+			err = saveExtra(lyric, []byte(text))
 		}
 		if err != nil {
 			failures = append(failures, err)
@@ -391,6 +373,85 @@ func (q *downloads) extras(ctx context.Context, s Result) error {
 	}
 	return errors.Join(failures...)
 }
+func matchLocalTrack(ctx context.Context, song Result) (Result, error) {
+	found, err := matchTrack(ctx, song, "direct")
+	if err != nil && ctx.Err() == nil {
+		return matchTrack(ctx, song, "netease")
+	}
+	return found, err
+}
+
+func fetchLyrics(ctx context.Context, s Result) (string, error) {
+	var result struct {
+		Lyric string
+		Lrc   struct{ Lyric string }
+	}
+	kind := "lyric"
+	if s.Source == "direct" {
+		kind = "song/lyric"
+	}
+	if err := api(ctx, s.Source, kind, s.Lyric, url.Values{"lv": {"-1"}}, &result); err != nil {
+		return "", err
+	}
+	if result.Lyric == "" {
+		result.Lyric = result.Lrc.Lyric
+	}
+	if strings.TrimSpace(strings.TrimPrefix(result.Lyric, "\ufeff")) == "" {
+		return "", errors.New("音源未提供歌词")
+	}
+	return result.Lyric, nil
+}
+
+func (d *Desktop) DownloadLyrics(file string, replace bool) error {
+	d.mu.Lock()
+	library := d.service
+	item, ok := library.media[file]
+	var found Result
+	if ok && filepath.Base(file) == file {
+		q := library.queue
+		q.mu.Lock()
+		for _, job := range q.jobs {
+			if !job.Repair && job.State == "done" && job.Song.Stem == item.song.Stem && job.Song.Title == item.song.Title && job.Song.Artist == item.song.Artist {
+				found = job.Song
+				break
+			}
+		}
+		q.mu.Unlock()
+	}
+	d.mu.Unlock()
+	if !ok || item.song.Invalid {
+		return errors.New("歌曲不可用")
+	}
+	ctx := context.Background()
+	if found.Lyric == "" {
+		var err error
+		found, err = matchLocalTrack(ctx, Result{Title: item.song.Title, Artist: item.song.Artist})
+		if err != nil {
+			return err
+		}
+	}
+	text, err := fetchLyrics(ctx, found)
+	if err != nil {
+		return err
+	}
+	d.scanMu.Lock()
+	defer d.scanMu.Unlock()
+	if d.service != library || library.media[file].path != item.path {
+		return errors.New("曲库已变化，请重新选择歌曲")
+	}
+	path := item.song.Stem + ".lrc"
+	if !filepath.IsAbs(file) {
+		path = filepath.Join(library.folder, "lyrics", path)
+		if err = os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			return err
+		}
+	}
+	if !replace {
+		return saveExtra(path, []byte(text))
+	}
+	return replaceText(path, text)
+}
+
 func saveExtra(path string, data []byte) error {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
 	if err != nil {

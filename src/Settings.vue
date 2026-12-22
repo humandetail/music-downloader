@@ -1,8 +1,20 @@
 <script setup lang="ts">
+import {ref,onMounted} from 'vue'
+import {Desktop} from './mygo'
 import {themes,type Theme} from './preferences'
 import Icon from './Icon.vue'
 import {paintModes,type PaintMode} from './lyricPaint'
-const version=import.meta.env.VITE_VERSION || '1.3.0'
+const keys=ref<string[]>([])
+const message=ref('')
+onMounted(async()=>keys.value=await Desktop.shortcuts())
+async function saveKeys(){
+  try{
+    await Desktop.setShortcuts(keys.value)
+    message.value='快捷键已保存'
+  }catch(error){message.value=String(error)}
+}
+const version=import.meta.env.VITE_VERSION || '1.4.0'
+const sleep=defineModel<number>('sleep',{required:true})
 const theme=defineModel<Theme>('theme',{required:true})
 const compact=defineModel<boolean>('compact',{required:true})
 const artwork=defineModel<boolean>('artwork',{required:true})
@@ -24,6 +36,10 @@ const emit=defineEmits<{check:[];close:[];directories:[];sound:[]}>()
           <i :style="{backgroundColor:value.hero}"></i>{{value.name}}
         </button>
       </div>
+      <label>定时停止<select v-model.number="sleep">
+        <option :value="0">关闭</option><option :value="-1">播完当前歌曲</option>
+        <option v-for="n in [15,30,60]" :key="n" :value="n">{{n}} 分钟</option>
+      </select></label>
       <label>紧凑列表<input type="checkbox" v-model="compact"></label>
       <label>显示唱片插画<input type="checkbox" v-model="artwork"></label>
       <label v-if="isMac">菜单栏显示<select v-model="menuMode">
@@ -35,8 +51,15 @@ const emit=defineEmits<{check:[];close:[];directories:[];sound:[]}>()
       <label>桌面歌词字号<select v-model.number="textSize"><option v-for="n in [18,24,28,32]" :value="n">{{n}} px</option></select></label>
       <label>音源<select v-model="source"><option v-for="(label,key) in sources" :value="key">{{label}}</option></select></label>
       <label>下载音质<select v-model="bitrate"><option v-for="rate in [128,192,320,740,999]" :value="String(rate)">{{rate>320?'无损 '+rate:rate+' kbps'}}</option></select></label>
+      <details>
+        <summary>全局快捷键</summary>
+        <label v-for="(key,i) in keys" :key="i">{{['上一首','播放 / 暂停','下一首'][i]}}
+          <input type="text" v-model="keys[i]" @input="message=''" placeholder="留空禁用">
+        </label>
+        <button @click="saveKeys">保存快捷键</button><small>{{message}}</small>
+      </details>
       <label>自动扫描文件夹<input type="checkbox" v-model="autoScan"></label>
-      <div class="line"><button @click="emit('directories')">音乐文件夹</button><button @click="emit('sound')">声音设置</button></div>
+      <div class="line"><button @click="emit('directories')">曲库管理</button><button @click="emit('sound')">声音设置</button></div>
       <div class="line"><small>声屿 v{{version}}</small><button @click="emit('check')">检查更新</button></div>
     </section>
   </div>
@@ -48,7 +71,9 @@ label,.swatches{display:flex;justify-content:space-between;align-items:center;pa
 .swatches button{flex:1;display:grid;gap:7px;border:1px solid transparent}
 .swatches button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
 .swatches i{width:54px;height:28px;border-radius:6px}
-input{flex:none;accent-color:var(--accent);width:17px;height:17px}
+summary{cursor:pointer;padding:14px 0}
+input[type=text]{width:235px}
+input[type=checkbox]{flex:none;accent-color:var(--accent);width:17px;height:17px}
 select{color:var(--peach)}
 .line:last-child{margin:18px 0 0}
 </style>

@@ -243,7 +243,9 @@ func (d *Desktop) Effects(settings Effects) {
 		p.fx = settings
 		p.filters = equalizer(p.rate, settings.Bands)
 		p.mu.Unlock()
-		d.audio.player.SetSpeed(settings.Speed).SetPreservesPitch(settings.Speed != 1)
+		if shared, ok := d.audio.player.(sharedPlayer); ok {
+			shared.SetSpeed(settings.Speed).SetPreservesPitch(settings.Speed != 1)
+		}
 	}
 }
 func (d *Desktop) Prepare(id int, file string) {
