@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -285,6 +286,131 @@ func TestDownloadLyrics(t *testing.T) {
 	check(filepath.Join(other, "歌 - 人.lrc"), "新词")
 	songs, err := d.Library()
 	if err != nil || len(songs) != 2 || !songs[0].Lyrics || !songs[1].Lyrics {
+		t.Fatal(songs, err)
+	}
+}
+
+func TestPlaylistDetails(t *testing.T) {
+	old := client
+	defer func() { client = old; health.Delete("direct") }()
+	batches := 0
+	client = &http.Client{Transport: lyricTransport(func(r *http.Request) (*http.Response, error) {
+		var body strings.Builder
+		switch r.URL.Path {
+		case "/api/v6/playlist/detail":
+			if r.URL.Query().Get("id") != "42" {
+				t.Fatal(r.URL)
+			}
+			body.WriteString(`{"code":200,"playlist":{"trackCount":112,"trackIds":[`)
+			for i := 1; i <= 112; i++ {
+				if i > 1 {
+					body.WriteString(",")
+				}
+				fmt.Fprintf(&body, `{"id":%d}`, i)
+			}
+			body.WriteString(`],"tracks":[`)
+			for i := 1; i <= 10; i++ {
+				if i > 1 {
+					body.WriteString(",")
+				}
+				fmt.Fprintf(&body, `{"id":%d,"name":"song"}`, i)
+			}
+			body.WriteString("]}}")
+		case "/api/song/detail":
+			batches++
+			ids := strings.Split(strings.Trim(r.URL.Query().Get("ids"), "[]"), ",")
+			if len(ids) > 100 || batches == 1 && ids[0] != "11" {
+				t.Fatal(ids)
+			}
+			body.WriteString(`{"code":200,"songs":[`)
+			for i := len(ids) - 1; i >= 0; i-- {
+				if ids[i] == "112" {
+					continue
+				}
+				fmt.Fprintf(&body, `{"id":%s,"name":"song"}`, ids[i])
+				if i > 0 {
+					body.WriteString(",")
+				}
+			}
+			body.WriteString("]}")
+		default:
+			t.Fatal(r.URL)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body.String()))}, nil
+	})}
+	d := Desktop{}
+	rows, err := d.Search("auto", "playlist", "https://music.163.com/playlist?id=42", 1)
+	if err != nil || len(rows) != 111 || batches != 2 || d.Health()["direct"] != "已加载 111/112 首" {
+		t.Fatal(err, len(rows), batches, d.Health())
+	}
+	for i, row := range rows {
+		if row.ID != fmt.Sprint("direct:", i+1) {
+			t.Fatal(i, row)
+		}
+	}
+}
+
+func TestDeleteSong(t *testing.T) {
+	dir, extra := t.TempDir(), t.TempDir()
+	d := Desktop{}
+	if err := d.openDB(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer d.close()
+	if _, err := d.connectFolder(dir); err != nil {
+		t.Fatal(err)
+	}
+	d.service.dirs = []string{extra}
+	main := filepath.Join(dir, "songs")
+	paths := []string{filepath.Join(main, "a.mp3"), filepath.Join(main, "a.flac"), filepath.Join(dir, "covers", "a.jpg"), filepath.Join(dir, "lyrics", "a.lrc"), filepath.Join(extra, "a.wav"), filepath.Join(extra, "a.png"), filepath.Join(extra, "a.lrc")}
+	for _, path := range paths {
+		if err := os.WriteFile(path, []byte("test"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := d.Library(); err != nil {
+		t.Fatal(err)
+	}
+	if d.DeleteSong("a.mp3", extra) == nil || d.DeleteSong(paths[5], extra) == nil {
+		t.Fatal("accepted unindexed path or stale directory")
+	}
+	if err := os.Rename(paths[0], paths[0]+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(paths[0], []byte("replacement"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if d.DeleteSong("a.mp3", main) == nil {
+		t.Fatal("deleted a replacement before rescanning")
+	}
+	if _, err := d.Library(); err != nil {
+		t.Fatal(err)
+	}
+	d.service.queue.jobs = []Job{{State: "waiting", Song: Result{Stem: "a"}}}
+	if d.DeleteSong("a.mp3", main) == nil {
+		t.Fatal("active download")
+	}
+	d.service.queue.jobs = nil
+	if err := d.DeleteSong("a.mp3", main); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths[1:] {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := d.DeleteSong("a.flac", main); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.DeleteSong(paths[4], extra); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatal(path, err)
+		}
+	}
+	if songs, err := d.Library(); err != nil || len(songs) != 0 {
 		t.Fatal(songs, err)
 	}
 }

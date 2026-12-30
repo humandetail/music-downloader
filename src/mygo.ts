@@ -102,6 +102,7 @@ export const Desktop = {
   /** Compare only equal-size candidates. Scans replace the media map atomically. */
   copies: bind<[], string[][]>("Desktop.Copies", () => []),
   cursor: bind<[number, boolean], Cursor | null>("Desktop.Cursor", (id: number, metering: boolean) => [id, metering]),
+  deleteSong: bind<[string, string], void>("Desktop.DeleteSong", (file: string, directory: string) => [file, directory]),
   devices: bind<[], Device[]>("Desktop.Devices", () => []),
   directory: bind<[string], string[]>("Desktop.Directory", (remove: string) => [remove]),
   downloadLyrics: bind<[string, boolean], void>("Desktop.DownloadLyrics", (file: string, replace: boolean) => [file, replace]),

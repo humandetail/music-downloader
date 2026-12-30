@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -154,11 +155,10 @@ func find(ctx context.Context, source, mode, query string, page int) ([]Result, 
 		if match == nil {
 			return nil, errors.New("请输入歌单 ID 或分享链接")
 		}
-		kind := "playlist"
 		if source == "direct" {
-			kind = "playlist/detail"
+			return directPlaylist(ctx, match[1])
 		}
-		err = api(ctx, source, kind, match[1], nil, &data)
+		err = api(ctx, source, "playlist", match[1], nil, &data)
 	} else if source == "direct" {
 		err = api(ctx, source, "search/get/web", "", url.Values{"s": {query}, "type": {"1"}, "limit": {"30"}, "offset": {strconv.Itoa((page - 1) * 30)}}, &data)
 	} else {
@@ -187,6 +187,10 @@ func find(ctx context.Context, source, mode, query string, page int) ([]Result, 
 		}
 	}
 	rows, _ := data.([]any)
+	return songResults(source, rows), nil
+}
+
+func songResults(source string, rows []any) []Result {
 	out := []Result{}
 	seen := map[string]bool{}
 	for _, item := range rows {
@@ -204,7 +208,77 @@ func find(ctx context.Context, source, mode, query string, page int) ([]Result, 
 		}
 		out = append(out, Result{source + ":" + track, title, artist, field(row, "album", "al"), filename(title + " - " + artist), source, track, field(row, "pic_id"), cmp.Or(field(row, "lyric_id"), track), field(album, "picUrl")})
 	}
-	return out, nil
+	return out
+}
+
+func directPlaylist(ctx context.Context, id string) ([]Result, error) {
+	var detail struct {
+		Code     int
+		Playlist *struct {
+			Tracks     []any
+			TrackIDs   []struct{ ID json.Number }
+			TrackCount int
+		}
+	}
+	if err := api(ctx, "direct", "v6/playlist/detail", id, url.Values{"n": {"1000"}, "s": {"0"}}, &detail); err != nil {
+		return nil, err
+	}
+	p := detail.Playlist
+	if p == nil || detail.Code != 200 {
+		return nil, fmt.Errorf("无法读取歌单（%d）", detail.Code)
+	}
+	rows := songResults("direct", p.Tracks)
+	byID := make(map[string]Result, len(p.TrackIDs))
+	for _, song := range rows {
+		byID[song.Track] = song
+	}
+	var missing []string
+	for _, track := range p.TrackIDs {
+		key := track.ID.String()
+		if key != "" && byID[key].Track == "" {
+			missing = append(missing, key)
+		}
+	}
+	for batch := range slices.Chunk(missing, 100) {
+		var data struct {
+			Songs []any
+			Code  int
+		}
+		args := url.Values{"ids": {"[" + strings.Join(batch, ",") + "]"}}
+		err := api(ctx, "direct", "song/detail", "", args, &data)
+		if err != nil || data.Code != 200 {
+			if len(byID) == 0 {
+				if err != nil {
+					return nil, err
+				}
+				return nil, fmt.Errorf("无法读取歌曲信息（%d）", data.Code)
+			}
+			break
+		}
+		for _, song := range songResults("direct", data.Songs) {
+			byID[song.Track] = song
+		}
+	}
+	if len(p.TrackIDs) > 0 {
+		ordered := make([]Result, 0, len(byID))
+		for _, track := range p.TrackIDs {
+			key := track.ID.String()
+			if song, ok := byID[key]; ok {
+				ordered = append(ordered, song)
+				delete(byID, key)
+			}
+		}
+		for _, song := range rows {
+			if _, ok := byID[song.Track]; ok {
+				ordered = append(ordered, song)
+			}
+		}
+		rows = ordered
+	}
+	if total := max(p.TrackCount, len(p.TrackIDs)); len(rows) < total {
+		health.Store("direct", fmt.Sprintf("已加载 %d/%d 首", len(rows), total))
+	}
+	return rows, nil
 }
 func (d *Desktop) Search(source, mode, query string, page int) ([]Result, error) {
 	if source != "auto" {

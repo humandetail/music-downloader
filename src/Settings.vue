@@ -13,7 +13,7 @@ async function saveKeys(){
     message.value='快捷键已保存'
   }catch(error){message.value=String(error)}
 }
-const version=import.meta.env.VITE_VERSION || '1.4.0'
+const version=import.meta.env.VITE_VERSION || '1.5.0'
 const sleep=defineModel<number>('sleep',{required:true})
 const theme=defineModel<Theme>('theme',{required:true})
 const compact=defineModel<boolean>('compact',{required:true})

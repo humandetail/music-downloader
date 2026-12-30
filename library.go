@@ -35,8 +35,9 @@ type Song struct {
 	Invalid   bool   `json:"invalid"`
 }
 type entry struct {
-	path, cover, lyrics string
-	song                Song
+	info, coverInfo, lyricInfo fs.FileInfo
+	path, cover, lyrics        string
+	song                       Song
 }
 
 func (d *Desktop) Directory(remove string) ([]string, error) {
@@ -202,9 +203,10 @@ func (d *Desktop) scan(s *service) ([]Song, error) {
 				coverBase = filepath.Join(s.folder, "covers", stem)
 				lyricBase = filepath.Join(s.folder, "lyrics", stem)
 			}
-			item := entry{path: path, lyrics: lyricBase + ".lrc"}
+			item := entry{info: info, path: path, lyrics: lyricBase + ".lrc"}
 			for _, suffix := range []string{".jpg", ".png", ".jpeg", ".webp"} {
 				if stat, e := os.Lstat(coverBase + suffix); e == nil && stat.Mode().IsRegular() {
+					item.coverInfo = stat
 					item.cover = coverBase + suffix
 					break
 				}
@@ -213,6 +215,7 @@ func (d *Desktop) scan(s *service) ([]Song, error) {
 				song.Cover = file
 			}
 			if stat, e := os.Lstat(item.lyrics); e == nil && stat.Mode().IsRegular() {
+				item.lyricInfo = stat
 				song.Lyrics = true
 			} else {
 				item.lyrics = ""
@@ -237,6 +240,83 @@ func (d *Desktop) scan(s *service) ([]Song, error) {
 	sort.SliceStable(songs, func(i, j int) bool { return songs[i].Added > songs[j].Added })
 	return songs, nil
 }
+func (d *Desktop) DeleteSong(file, directory string) error {
+	d.scanMu.Lock()
+	defer d.scanMu.Unlock()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	s := d.service
+	item, ok := s.media[file]
+	if !ok || item.song.Directory != directory {
+		return errors.New("曲库已变化，请重新选择歌曲")
+	}
+	info, err := os.Lstat(item.path)
+	if err != nil || !info.Mode().IsRegular() || !os.SameFile(info, item.info) {
+		return errors.New("歌曲文件已变化，请重新扫描曲库")
+	}
+	q := s.queue
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, job := range q.jobs {
+		if job.Song.Stem == item.song.Stem && (job.State == "running" || job.State == "waiting" || job.State == "paused") {
+			return errors.New("请先完成或取消该歌曲的下载任务")
+		}
+	}
+	cover, lyrics := item.cover, item.lyrics
+	for _, other := range s.media {
+		if other.path == item.path {
+			continue
+		}
+		if cover != "" && other.cover != "" && os.SameFile(other.coverInfo, item.coverInfo) {
+			cover = ""
+		}
+		if lyrics != "" && other.lyrics != "" && os.SameFile(other.lyricInfo, item.lyricInfo) {
+			lyrics = ""
+		}
+	}
+	if p := d.audio.stream; p != nil {
+		p.mu.Lock()
+		current := p.head.name == file
+		if p.next != nil && p.next.name == file {
+			p.next.file.Close()
+			p.next = nil
+		}
+		p.mu.Unlock()
+		if current {
+			d.audio.close()
+		}
+	}
+	if d.audio.pending == file {
+		d.audio.pending = ""
+	}
+	if err = os.Remove(item.path); err != nil {
+		return err
+	}
+	delete(s.media, file)
+	_, err = d.db.Exec("DELETE FROM tracks WHERE path=?", item.path)
+	for path, original := range map[string]fs.FileInfo{cover: item.coverInfo, lyrics: item.lyricInfo} {
+		if path == "" {
+			continue
+		}
+		stat, e := os.Lstat(path)
+		if os.IsNotExist(e) {
+			continue
+		}
+		if e == nil {
+			if !os.SameFile(original, stat) {
+				e = fmt.Errorf("文件已变化，已保留 %s", path)
+			} else {
+				e = os.Remove(path)
+			}
+		}
+		err = errors.Join(err, e)
+	}
+	if err != nil {
+		return fmt.Errorf("音频已删除，部分资料清理失败：%w", err)
+	}
+	return nil
+}
+
 func (d *Desktop) Hide(file string, hide bool) error {
 	d.scanMu.Lock()
 	defer d.scanMu.Unlock()

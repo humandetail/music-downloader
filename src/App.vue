@@ -265,6 +265,21 @@ async function editTags(song:Song){
     notify('标签已保存')
   }catch(e){notify(String(e))}
 }
+const confirmDelete=ref(false)
+const deleting=ref(false)
+async function deleteSong(song:Song){
+  if(deleting.value)return
+  deleting.value=true
+  try{
+    await Desktop.deleteSong(song.file,song.directory)
+    notify('已删除本地歌曲')
+  }catch(e){notify(String(e))}
+  finally{
+    listForm.value=false
+    deleting.value=false
+    try{await refresh()}catch(e){notify('刷新曲库失败 '+e)}
+  }
+}
 async function hide(song:Song){
   await Desktop.hide(song.file,!song.hidden)
   listForm.value=false
@@ -344,6 +359,9 @@ async function search(append=false) {
   } finally {
     loading.value = false
     health.value=await Desktop.health()
+    if(searchMode==='playlist' && results.value[0]?.source==='direct' && health.value.direct?.startsWith('已加载')){
+      notify(health.value.direct+'，音源未返回完整歌单')
+    }
   }
 }
 
@@ -416,6 +434,7 @@ function lyricAction(song:Song){
   return confirmLyrics.value?'确认替换本地歌词':'重新下载歌词'
 }
 function openList(song?:Song) {
+  confirmDelete.value=false
   editing.value = song
   listName.value = ''
   listForm.value = true
@@ -732,12 +751,21 @@ onMounted(async()=>{
   <div v-if="listForm" class="scrim modal" @click.self="listForm=false">
     <section class="picker">
       <div class="line"><h2>{{editing?.title || '新建歌单'}}</h2><button title="关闭" @click="listForm=false"><Icon name="close"/></button></div>
-      <template v-if="editing">
+      <template v-if="editing && confirmDelete">
+        <p>{{editing.directory}} · {{editing.file.split(/[\\/]/).pop()}}</p>
+        <p>将永久删除音频、关联封面和歌词。其他歌曲共用的文件会保留。此操作无法撤销。</p>
+        <div class="line">
+          <button :disabled="deleting" @click="confirmDelete=false">取消</button>
+          <button class="primary" :disabled="deleting" @click="deleteSong(editing)">永久删除</button>
+        </div>
+      </template>
+      <template v-else-if="editing">
         <button :disabled="editing.file===current?.file" @click="insert(editing,true);listForm=false"><Icon name="next"/>下一首播放</button>
         <button :disabled="editing.file===current?.file" @click="insert(editing,false);listForm=false"><Icon name="queue"/>加入队尾</button>
         <button v-if="!editing.invalid" :disabled="!!fetchingLyrics" @click="downloadLyrics(editing)">{{lyricAction(editing)}}</button>
         <button @click="hide(editing)">{{editing.hidden?'恢复显示':'隐藏歌曲'}}</button>
         <button v-if="/\.(mp3|flac)$/i.test(editing.file)" @click="tags={...editing};listForm=false">编辑标签</button>
+        <button :disabled="fetchingLyrics===editing.file" @click="confirmDelete=true">删除本地歌曲</button>
         <div class="lists">
           <button v-for="item in data.lists" :key="item.name" @click="membership(item,editing.file)">
             <span>{{item.name}}</span><small>{{item.files.includes(editing.file)?'移出歌单':'加入歌单'}}</small>
@@ -745,7 +773,7 @@ onMounted(async()=>{
         </div>
       </template>
       <button v-if="!editing" @click="openSmart()"><Icon name="wave"/>新建智能歌单</button>
-      <form @submit.prevent="submitList">
+      <form v-if="!confirmDelete" @submit.prevent="submitList">
         <input v-model="listName" required placeholder="新歌单名称" maxlength="40">
         <button class="primary" :disabled="!listName.trim()">{{editing?'创建并加入':'创建'}}</button>
       </form>
