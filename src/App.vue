@@ -18,7 +18,31 @@ import { modes, usePlayer, type Song } from './player'
 
 import type { Result, Job } from './mygo'
 
-const sources:Record<string,string> = {auto:'自动选择',direct:'网易云直连',netease:'网易云 · GD',kuwo:'酷我 · GD',joox:'JOOX · GD'}
+const gdNames:Record<string,string> = {
+  netease:'网易云',joox:'JOOX',bilibili:'哔哩哔哩',tencent:'QQ 音乐',kuwo:'酷我',
+  tidal:'TIDAL',qobuz:'Qobuz',apple:'Apple Music',ytmusic:'YouTube Music',spotify:'Spotify'
+}
+const gdStatus=shallowRef<Record<string,boolean>>({netease:true,joox:true,bilibili:true})
+const gdOffline=ref(false)
+const sources=computed(()=>{
+  const labels:Record<string,string>={auto:'自动选择',direct:'网易云直连'}
+  const ids=new Set([...Object.keys(gdNames),...Object.keys(gdStatus.value)])
+  for(const id of ids){
+    const name=Object.hasOwn(gdNames,id)?gdNames[id]:id
+    labels[id]=name+' · GD · '+(gdStatus.value[id]?'已开放':'未列为可用')
+  }
+  return labels
+})
+async function syncGD(refresh:boolean){
+  try{
+    const status=await Desktop.gdSources(refresh)
+    if(Object.keys(status).length)gdStatus.value=status
+    gdOffline.value=false
+    if(!Object.hasOwn(sources.value,source.value))source.value='auto'
+  }catch{
+    gdOffline.value=true
+  }
+}
 const updater = ref<InstanceType<typeof Update>>()
 const source = ref('auto')
 const health = ref<Record<string,string>>({})
@@ -585,6 +609,9 @@ onMounted(async()=>{
       notify('设置读取失败，已使用默认设置')
     }
   }
+  await syncGD(false)
+  void syncGD(true)
+  window.setInterval(()=>syncGD(true),24*60*60*1000)
   watch(prefs,value=>Desktop.remember('preferences',JSON.stringify(value)).catch(e=>notify(String(e))),{deep:true})
   await connect()
 })
@@ -691,11 +718,13 @@ onMounted(async()=>{
         <h2>{{keyword?'“'+keyword+'” · '+results.length+' 首':'在线搜索'}}</h2>
         <button v-if="available.length" class="primary" :disabled="sending || !selected.size" @click="enqueue([...selected])">下载所选 ({{selected.size}})</button>
       </div>
-      <div class="browse">
+      <div class="browse" style="flex-wrap:wrap">
         <select v-model="source" aria-label="音源" @change="keyword && search()" :disabled="loading">
-          <option v-for="(label,key) in sources" :value="key">{{label}} {{health[key]}}</option>
+          <option v-for="(label,key) in sources" :key="key" :value="key">{{label}}{{health[key] ? " · "+health[key] : ""}}</option>
         </select>
-        <small v-if="results.length">{{sources[results[0].source]}}</small>
+        <small v-if="source==='auto' && results.length">{{sources[results[0].source]}}</small>
+        <small>GD 限制为 <strong>5 分钟内最多 50 次请求</strong>。</small>
+        <small v-if="gdOffline">同步失败，显示本地名单</small>
       </div>
       <div v-if="results.length" class="row head remote">
         <input type="checkbox" aria-label="全选" :disabled="!available.length"

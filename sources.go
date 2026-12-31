@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -38,6 +39,9 @@ func filename(name string) string {
 }
 
 var client = &http.Client{Timeout: 4 * time.Minute}
+
+const gdEndpoint = "https://music-api.gdstudio.xyz/api.php"
+
 var gdLimit struct {
 	sync.Mutex
 	next time.Time
@@ -60,29 +64,100 @@ func request(ctx context.Context, link string) (*http.Request, error) {
 	}
 	return req, nil
 }
+func waitGD(ctx context.Context) error {
+	gdLimit.Lock()
+	defer gdLimit.Unlock()
+	if wait := time.Until(gdLimit.next); wait > 0 {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(wait):
+		}
+	}
+	gdLimit.next = time.Now().Add(6100 * time.Millisecond)
+	return nil
+}
+
+var gdTags = regexp.MustCompile(`<[^>]*>`)
+var gdList = regexp.MustCompile(`(当前可用音乐源|source *[:：] *音乐源.{0,24}?参数值) *[:：]? *([a-zA-Z][a-zA-Z0-9_-]*(?: *[、,，] *[a-zA-Z][a-zA-Z0-9_-]*)*)`)
+
+func parseGDSources(page string) (map[string]bool, error) {
+	text := html.UnescapeString(gdTags.ReplaceAllString(page, " "))
+	text = strings.Join(strings.Fields(text), " ")
+	text = strings.NewReplacer("（默认）", "", "(默认)", "").Replace(text)
+	sources := map[string]bool{}
+	var available, catalogue bool
+	for _, list := range gdList.FindAllStringSubmatch(text, -1) {
+		open := list[1] == "当前可用音乐源"
+		for _, id := range strings.FieldsFunc(strings.ToLower(list[2]), func(r rune) bool { return strings.ContainsRune(" 、,，", r) }) {
+			if id == "auto" || id == "direct" || id == "constructor" {
+				continue
+			}
+			sources[id] = sources[id] || open
+			available = available || open
+			catalogue = catalogue || !open
+		}
+	}
+	if !available || !catalogue {
+		return nil, errors.New("无法识别 GD 音源名单")
+	}
+	return sources, nil
+}
+
+func (d *Desktop) GDSources(refresh bool) (map[string]bool, error) {
+	const key = "gdSources"
+	if !refresh {
+		raw, err := d.read(key)
+		if err != nil || raw == "" {
+			return map[string]bool{}, err
+		}
+		var saved map[string]bool
+		err = json.Unmarshal([]byte(raw), &saved)
+		return saved, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 18*time.Second)
+	defer cancel()
+	if err := waitGD(ctx); err != nil {
+		return nil, err
+	}
+	req, err := request(ctx, gdEndpoint)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("GD 返回 %s", resp.Status)
+	}
+	page, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	sources, err := parseGDSources(string(page))
+	if err != nil {
+		return nil, err
+	}
+	raw, _ := json.Marshal(sources)
+	return sources, d.Remember(key, string(raw))
+}
+
 func api(ctx context.Context, source, kind, id string, args url.Values, output any) (err error) {
 	if args == nil {
 		args = url.Values{}
 	}
-	endpoint := "https://music-api.gdstudio.xyz/api.php"
+	endpoint := gdEndpoint
 	if source == "direct" {
 		endpoint = "https://music.163.com/api/" + kind
 		if id != "" {
 			args.Set("id", id)
 		}
 	} else {
-		gdLimit.Lock()
-		wait := time.Until(gdLimit.next)
-		if wait > 0 {
-			select {
-			case <-ctx.Done():
-				gdLimit.Unlock()
-				return ctx.Err()
-			case <-time.After(wait):
-			}
+		if err := waitGD(ctx); err != nil {
+			return err
 		}
-		gdLimit.next = time.Now().Add(6100 * time.Millisecond)
-		gdLimit.Unlock()
 		args.Set("source", source)
 		args.Set("types", kind)
 		if id != "" {

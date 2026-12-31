@@ -414,3 +414,54 @@ func TestDeleteSong(t *testing.T) {
 		t.Fatal(songs, err)
 	}
 }
+
+func TestGDSources(t *testing.T) {
+	d := Desktop{}
+	if err := d.openDB(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	defer d.close()
+	old, next := client, gdLimit.next
+	defer func() { client = old; gdLimit.next = next; health.Delete("newsource") }()
+	page := `<p>[动态更新] 当前可用音乐源：<b>netease、joox、bilibili</b></p>
+	<p>source：音乐源。选填，参数值netease（默认）、tencent、kuwo、tidal、qobuz、joox、bilibili、apple、ytmusic、spotify。部分音乐源暂不开放</p>`
+	client = &http.Client{Transport: lyricTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "music-api.gdstudio.xyz" || r.URL.Path != "/api.php" {
+			t.Fatal(r.URL)
+		}
+		body := page
+		if r.URL.RawQuery != "" {
+			if r.URL.Query().Get("source") != "newsource" || r.URL.Query().Get("types") != "search" {
+				t.Fatal(r.URL)
+			}
+			body = `[{"id":"track1","name":"test"}]`
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}
+	refresh := func() (map[string]bool, error) {
+		gdLimit.next = time.Time{}
+		return d.GDSources(true)
+	}
+	status, err := refresh()
+	if err != nil || len(status) != 10 || !status["bilibili"] || !status["joox"] || !status["netease"] || status["kuwo"] {
+		t.Fatal(status, err)
+	}
+	page = strings.Replace(page, "netease、joox、bilibili", "kuwo、newsource", 1)
+	status, err = refresh()
+	if err != nil || !status["kuwo"] || !status["newsource"] || status["joox"] {
+		t.Fatal(status, err)
+	}
+	page = "<html>Service temporarily unavailable</html>"
+	if _, err = refresh(); err == nil {
+		t.Fatal("accepted error page")
+	}
+	status, err = d.GDSources(false)
+	if err != nil || !status["newsource"] || len(status) != 11 {
+		t.Fatal(status, err)
+	}
+	gdLimit.next = time.Time{}
+	rows, err := d.Search("newsource", "song", "test", 1)
+	if err != nil || len(rows) != 1 || rows[0].ID != "newsource:track1" || rows[0].Source != "newsource" {
+		t.Fatal(rows, err)
+	}
+}

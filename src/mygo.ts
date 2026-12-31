@@ -111,6 +111,7 @@ export const Desktop = {
   enqueue: bind<[Result[], string, string[]], number>("Desktop.Enqueue", (songs: Result[], rate: string, repair: string[]) => [songs, rate, repair]),
   exportRecords: bind<[boolean, string], boolean>("Desktop.ExportRecords", (playlist: boolean, payload: string) => [playlist, payload]),
   floating: bind<[boolean], void>("Desktop.Floating", (show: boolean) => [show]),
+  gdSources: bind<[boolean], Record<string, boolean>>("Desktop.GDSources", (refresh: boolean) => [refresh]),
   health: bind<[], Record<string, string>>("Desktop.Health", () => []),
   hide: bind<[string, boolean], void>("Desktop.Hide", (file: string, hide: boolean) => [file, hide]),
   importRecords: bind<[boolean], Imported | null>("Desktop.ImportRecords", (playlist: boolean) => [playlist]),
